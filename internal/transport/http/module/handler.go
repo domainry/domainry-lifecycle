@@ -1,6 +1,7 @@
 package modulehttptransport
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -10,10 +11,12 @@ import (
 
 	"github.com/domainry/domainry-foundation/apperror"
 	"github.com/domainry/domainry-foundation/httpresponse"
+	"github.com/domainry/domainry-foundation/idempotency"
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 	lifecyclesdk "github.com/domainry/domainry-lifecycle-sdk"
 	lifecycleaccess "github.com/domainry/domainry-lifecycle-sdk/access"
 	lifecyclemodel "github.com/domainry/domainry-lifecycle-sdk/model"
+	lifecycleapplication "github.com/domainry/domainry-lifecycle/internal/application/lifecycle"
 )
 
 type lifecycleHTTPHandler struct {
@@ -23,26 +26,27 @@ type lifecycleHTTPHandler struct {
 
 func (h *lifecycleHTTPHandler) handlers() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
-		lifecyclesdk.ActionLifecyclePoliciesList:              h.policies,
-		lifecyclesdk.ActionLifecyclePoliciesPublish:           h.publishPolicy,
-		lifecyclesdk.ActionLifecycleLegalHoldsList:            h.legalHolds,
-		lifecyclesdk.ActionLifecycleLegalHoldsCreate:          h.createLegalHold,
-		lifecyclesdk.ActionLifecycleLegalHoldsEnd:             h.endLegalHold,
-		lifecyclesdk.ActionLifecycleCleanupPreview:            h.cleanupPreview,
-		lifecyclesdk.ActionLifecycleCleanupJobsCreate:         h.createCleanupJob,
-		lifecyclesdk.ActionLifecycleMetricsRead:               h.metrics,
-		lifecyclesdk.ActionLifecycleArchiveList:               h.archiveEntries,
-		lifecyclesdk.ActionLifecycleSubjectRequestsCreate:     h.createSubjectRequest,
-		lifecyclesdk.ActionLifecycleSubjectRequestsList:       h.subjectRequests,
-		lifecyclesdk.ActionLifecycleSubjectRequestsRead:       h.subjectRequest,
-		lifecyclesdk.ActionLifecycleSubjectRequestsVerify:     h.verifySubjectRequest,
-		lifecyclesdk.ActionLifecycleSubjectRequestsPreview:    h.previewSubjectRequest,
-		lifecyclesdk.ActionLifecycleSubjectRequestsApprove:    h.approveSubjectRequest,
-		lifecyclesdk.ActionLifecycleSubjectRequestsExecute:    h.executeSubjectRequest,
-		lifecyclesdk.ActionLifecycleSubjectExportsDownload:    h.downloadSubjectExport,
-		lifecyclesdk.ActionLifecycleExternalErasuresList:      h.externalErasures,
-		lifecyclesdk.ActionLifecycleExternalErasuresReconcile: h.reconcileExternalErasure,
-		lifecyclesdk.ActionLifecycleDeletionsReplay:           h.replayDeletions,
+		lifecyclesdk.ActionLifecyclePoliciesList:                   h.policies,
+		lifecyclesdk.ActionLifecyclePoliciesPublish:                h.publishPolicy,
+		lifecyclesdk.ActionLifecycleLegalHoldsList:                 h.legalHolds,
+		lifecyclesdk.ActionLifecycleLegalHoldsCreate:               h.createLegalHold,
+		lifecyclesdk.ActionLifecycleLegalHoldsEnd:                  h.endLegalHold,
+		lifecyclesdk.ActionLifecycleCleanupPreview:                 h.cleanupPreview,
+		lifecyclesdk.ActionLifecycleCleanupJobsCreate:              h.createCleanupJob,
+		lifecycleapplication.ActionLifecycleAuditCleanupJobsCreate: h.createAuditCleanupJob,
+		lifecyclesdk.ActionLifecycleMetricsRead:                    h.metrics,
+		lifecyclesdk.ActionLifecycleArchiveList:                    h.archiveEntries,
+		lifecyclesdk.ActionLifecycleSubjectRequestsCreate:          h.createSubjectRequest,
+		lifecyclesdk.ActionLifecycleSubjectRequestsList:            h.subjectRequests,
+		lifecyclesdk.ActionLifecycleSubjectRequestsRead:            h.subjectRequest,
+		lifecyclesdk.ActionLifecycleSubjectRequestsVerify:          h.verifySubjectRequest,
+		lifecyclesdk.ActionLifecycleSubjectRequestsPreview:         h.previewSubjectRequest,
+		lifecyclesdk.ActionLifecycleSubjectRequestsApprove:         h.approveSubjectRequest,
+		lifecyclesdk.ActionLifecycleSubjectRequestsExecute:         h.executeSubjectRequest,
+		lifecyclesdk.ActionLifecycleSubjectExportsDownload:         h.downloadSubjectExport,
+		lifecyclesdk.ActionLifecycleExternalErasuresList:           h.externalErasures,
+		lifecyclesdk.ActionLifecycleExternalErasuresReconcile:      h.reconcileExternalErasure,
+		lifecyclesdk.ActionLifecycleDeletionsReplay:                h.replayDeletions,
 	}
 }
 
@@ -138,12 +142,26 @@ func (h *lifecycleHTTPHandler) cleanupPreview(w http.ResponseWriter, r *http.Req
 }
 
 func (h *lifecycleHTTPHandler) createCleanupJob(w http.ResponseWriter, r *http.Request) {
+	h.submitCleanupJob(w, r, lifecyclesdk.ActionLifecycleCleanupJobsCreate, lifecycleapplication.WithCleanupJobIdempotencyKey)
+}
+
+func (h *lifecycleHTTPHandler) createAuditCleanupJob(w http.ResponseWriter, r *http.Request) {
+	h.submitCleanupJob(w, r, lifecycleapplication.ActionLifecycleAuditCleanupJobsCreate, lifecycleapplication.WithAuditCleanupJobSubmission)
+}
+
+func (h *lifecycleHTTPHandler) submitCleanupJob(w http.ResponseWriter, r *http.Request, action string, submissionContext func(context.Context, string) context.Context) {
+	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if key == "" {
+		writeError(w, &lifecyclesdk.Error{Class: lifecyclesdk.ErrorClassBadRequest, Code: idempotency.ErrorCodeMissingKey})
+		return
+	}
 	var input createCleanupJobRequest
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	principal := lifecyclePrincipal(r, lifecyclesdk.ActionLifecycleCleanupJobsCreate)
-	result, err := h.governance.CreateCleanupJob(r.Context(), lifecyclemodel.CleanupJob{
+	principal := lifecyclePrincipal(r, action)
+	ctx := submissionContext(r.Context(), key)
+	result, err := h.governance.CreateCleanupJob(ctx, lifecyclemodel.CleanupJob{
 		WorkspaceID: principal.WorkspaceID, PolicyKey: input.PolicyKey,
 		Operation: input.Operation, DryRun: input.DryRun, Reason: input.Reason,
 	}, principal)

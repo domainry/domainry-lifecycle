@@ -35,7 +35,7 @@ func TestLifecycleSurfaceOwnsProductRoutes(t *testing.T) {
 	if err := modulehttp.ValidateAdapter(adapter); err != nil {
 		t.Fatal(err)
 	}
-	if len(adapter.Routes()) != 20 {
+	if len(adapter.Routes()) != 21 {
 		t.Fatalf("routes=%d", len(adapter.Routes()))
 	}
 	for _, route := range adapter.Routes() {

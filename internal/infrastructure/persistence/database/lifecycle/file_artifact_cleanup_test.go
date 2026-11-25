@@ -109,6 +109,49 @@ type subjectArtifactCleanupHost struct {
 	content   *artifactfixture.Content
 }
 
+func TestLifecycleArchiveRequiresReadableUnchangedContent(t *testing.T) {
+	ctx := t.Context()
+	content := artifactfixture.NewContent()
+	writer := NewArchiveWriter(subjectArtifactCleanupHost{artifacts: artifactfixture.NewStore(), content: content})
+	job := lifecyclemodel.CleanupJob{JobID: "job-a", WorkspaceID: "workspace-a", RequestedBy: "operator-a", UpdatedAt: time.Now()}
+	policy := lifecyclemodel.PolicyVersion{Policy: lifecyclemodel.RetentionPolicy{Key: "audit.evidence.v1", Version: "1"}}
+	const table, record = "_audit_events", "event-a"
+	payload := []byte(`{"id":"event-a"}`)
+	if created, err := writer.ArchivePayload(ctx, "audit", job, policy, table, record, payload); err != nil || !created {
+		t.Fatalf("create archive: created=%v err=%v", created, err)
+	}
+	if archived, err := writer.Archived(ctx, job.WorkspaceID, table, record, policy.Policy.Key); err != nil || !archived {
+		t.Fatalf("valid archive: archived=%v err=%v", archived, err)
+	}
+	reference := archiveArtifactID(job.WorkspaceID, table, record, policy.Policy.Key)
+	if err := content.Delete(ctx, job.WorkspaceID, reference); err != nil {
+		t.Fatal(err)
+	}
+	if archived, err := writer.Archived(ctx, job.WorkspaceID, table, record, policy.Policy.Key); archived || !errors.Is(err, lifecyclecontract.ErrArtifactContentNotFound) {
+		t.Errorf("missing archive: archived=%v err=%v", archived, err)
+	}
+	for _, changed := range [][]byte{[]byte(`{"id":"event-b"}`), append(append([]byte(nil), payload...), '\n'), payload[:len(payload)-1]} {
+		if err := content.Delete(ctx, job.WorkspaceID, reference); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := content.PutImmutable(ctx, job.WorkspaceID, reference, changed); err != nil {
+			t.Fatal(err)
+		}
+		if archived, err := writer.Archived(ctx, job.WorkspaceID, table, record, policy.Policy.Key); archived || err == nil {
+			t.Errorf("changed archive (%d bytes): archived=%v err=%v", len(changed), archived, err)
+		}
+	}
+	if err := content.Delete(ctx, job.WorkspaceID, reference); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := content.PutImmutable(ctx, job.WorkspaceID, reference, payload); err != nil {
+		t.Fatal(err)
+	}
+	if archived, err := writer.Archived(ctx, job.WorkspaceID, table, record, policy.Policy.Key); err != nil || !archived {
+		t.Fatalf("archive readable again: archived=%v err=%v", archived, err)
+	}
+}
+
 func TestLifecycleArchiveRegistrationFailureDeletesUnreferencedBlob(t *testing.T) {
 	base := artifactfixture.NewStore()
 	content := artifactfixture.NewContent()

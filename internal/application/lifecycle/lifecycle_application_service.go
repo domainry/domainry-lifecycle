@@ -200,9 +200,33 @@ func (s *LifecycleApplicationService) PreviewCleanup(ctx context.Context, worksp
 }
 
 func (s *LifecycleApplicationService) CreateCleanupJob(ctx context.Context, job lifecyclemodel.CleanupJob, principal lifecycleaccess.Principal) (lifecyclemodel.CleanupJob, error) {
-	filter, err := lifecycleCreationDataScope(ctx, principal, job.WorkspaceID, lifecyclesdk.ActionLifecycleCleanupJobsCreate)
+	submission, _ := ctx.Value(cleanupSubmissionKey{}).(cleanupSubmission)
+	permission := lifecyclesdk.ActionLifecycleCleanupJobsCreate
+	if submission.auditOnly {
+		permission = ActionLifecycleAuditCleanupJobsCreate
+	}
+	filter, err := lifecycleCreationDataScope(ctx, principal, job.WorkspaceID, permission)
 	if err != nil {
 		return lifecyclemodel.CleanupJob{}, err
+	}
+	job.PolicyKey, job.Reason = strings.TrimSpace(job.PolicyKey), strings.TrimSpace(job.Reason)
+	if submission.auditOnly && job.PolicyKey != auditCleanupPolicyKey {
+		return lifecyclemodel.CleanupJob{}, lifecycleBadRequest(fmt.Errorf("audit cleanup requires policy %q", auditCleanupPolicyKey))
+	}
+	job.RequestedBy, job.OwnerOrgID = principal.UserID, filter.SubjectOrgID
+	key := submission.key
+	if key != "" {
+		job.JobID, err = entityid.Derive("cleanup", permission, job.WorkspaceID, job.RequestedBy, key)
+	} else {
+		job.JobID, err = entityid.New("cleanup")
+	}
+	if err != nil {
+		return lifecyclemodel.CleanupJob{}, err
+	}
+	if key != "" {
+		if stored, found, err := s.replayCleanupSubmission(ctx, job); found || err != nil {
+			return stored, err
+		}
 	}
 	// The exact create grant scopes the new cleanup job, whose requester and
 	// organization are server-owned below. The referenced policy is an internal
@@ -211,12 +235,7 @@ func (s *LifecycleApplicationService) CreateCleanupJob(ctx context.Context, job 
 	if err != nil {
 		return lifecyclemodel.CleanupJob{}, err
 	}
-	job.JobID, err = entityid.New("cleanup")
-	if err != nil {
-		return lifecyclemodel.CleanupJob{}, err
-	}
 	job.PolicyVersion = policyVersion.Policy.Version
-	job.RequestedBy, job.OwnerOrgID = principal.UserID, filter.SubjectOrgID
 	if job.Status == "" {
 		job.Status = lifecyclemodel.CleanupStatusPending
 	}
@@ -236,9 +255,11 @@ func (s *LifecycleApplicationService) CreateCleanupJob(ctx context.Context, job 
 	if err := lifecyclepolicy.ValidateCleanupJob(job); err != nil {
 		return lifecyclemodel.CleanupJob{}, err
 	}
+	var enqueueErr error
 	err = s.withinTransaction(ctx, func(transactionContext context.Context) error {
-		if err := s.cleanupJobs.SaveCleanupJob(transactionContext, job); err != nil {
-			return err
+		enqueueErr = s.cleanupJobs.SaveCleanupJob(transactionContext, job)
+		if enqueueErr != nil {
+			return enqueueErr
 		}
 		stored, found, err := s.cleanupJobs.GetCleanupJob(transactionContext, job.WorkspaceID, job.JobID)
 		if err != nil {
@@ -250,6 +271,13 @@ func (s *LifecycleApplicationService) CreateCleanupJob(ctx context.Context, job 
 		job = stored
 		return s.audit(transactionContext, job.WorkspaceID, "lifecycle.cleanup.created", principal.UserID, job.JobID, job.PolicyKey, job)
 	})
+	if enqueueErr != nil && key != "" {
+		// The unique job ID arbitrates concurrent posts. Read the committed job
+		// after the losing transaction rolls back, including on PostgreSQL.
+		if stored, found, lookupErr := s.replayCleanupSubmission(ctx, job); found {
+			return stored, lookupErr
+		}
+	}
 	return job, err
 }
 

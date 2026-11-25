@@ -340,7 +340,7 @@ func TestBindingOwnsApplicationPersistenceAndHostTransaction(t *testing.T) {
 		t.Fatal("Lifecycle business capabilities were not exposed after owner binding")
 	}
 	provider, ok := binding.(modulehttp.Provider)
-	if !ok || len(provider.HTTPAdapters()) != 1 || len(provider.HTTPAdapters()[0].Routes()) != 20 {
+	if !ok || len(provider.HTTPAdapters()) != 1 || len(provider.HTTPAdapters()[0].Routes()) != 21 {
 		t.Fatalf("Lifecycle HTTP adapters=%#v", provider)
 	}
 	if err := modulehttp.ValidateAdapter(provider.HTTPAdapters()[0]); err != nil {
@@ -351,7 +351,7 @@ func TestBindingOwnsApplicationPersistenceAndHostTransaction(t *testing.T) {
 		t.Fatal("Lifecycle binding does not expose its complete Action manifest")
 	}
 	actions, err := actionProvider.AuthorizationActions()
-	if err != nil || len(actions) != 24 {
+	if err != nil || len(actions) != 25 {
 		t.Fatalf("Lifecycle Actions=%d err=%v", len(actions), err)
 	}
 	principal := lifecycleaccess.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin", Permissions: map[string]struct{}{

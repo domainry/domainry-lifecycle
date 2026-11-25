@@ -5,7 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"math"
 	"strings"
 	"time"
 
@@ -28,7 +31,7 @@ type archiveArtifactMetadata struct {
 type ArchiveWriter struct {
 	artifacts sharedartifact.ManagedStore
 	content   lifecyclecontract.ArtifactContentWriter
-	cleanup   lifecyclecontract.ArtifactContentStore
+	blobs     lifecyclecontract.ArtifactContentStore
 }
 
 func NewArchiveWriter(host modulehost.Host) ArchiveWriter {
@@ -36,7 +39,7 @@ func NewArchiveWriter(host modulehost.Host) ArchiveWriter {
 	if artifactHost == nil {
 		return ArchiveWriter{}
 	}
-	return ArchiveWriter{artifacts: artifactHost.ArtifactStore(), content: artifactHost.ArtifactContentWriter(), cleanup: artifactHost.ArtifactContentStore()}
+	return ArchiveWriter{artifacts: artifactHost.ArtifactStore(), content: artifactHost.ArtifactContentWriter(), blobs: artifactHost.ArtifactContentStore()}
 }
 
 func archiveArtifactID(workspaceID, source, resourceID, policyKey string) string {
@@ -61,6 +64,9 @@ func (w ArchiveWriter) Archived(ctx context.Context, workspaceID, source, resour
 	}
 	for _, binding := range bindings {
 		if binding.Owner == sharedartifact.OwnerLifecycle && binding.Kind == sharedartifact.BindingObjectField && binding.ResourceType == strings.TrimSpace(source) && binding.ResourceID == strings.TrimSpace(resourceID) && binding.FieldKey == strings.TrimSpace(policyKey) {
+			if err := w.verifyContent(ctx, workspaceID, value.StorageReference, value.ContentSHA256, value.SizeBytes); err != nil {
+				return false, err
+			}
 			return true, nil
 		}
 	}
@@ -68,7 +74,7 @@ func (w ArchiveWriter) Archived(ctx context.Context, workspaceID, source, resour
 }
 
 func (w ArchiveWriter) ArchivePayload(ctx context.Context, owner string, job lifecyclemodel.CleanupJob, policy lifecyclemodel.PolicyVersion, source, resourceID string, payload []byte) (createdResult bool, err error) {
-	if w.artifacts == nil || w.content == nil || w.cleanup == nil {
+	if w.artifacts == nil || w.content == nil || w.blobs == nil {
 		return false, fmt.Errorf("lifecycle shared Artifact store or content writer unavailable")
 	}
 	idempotencyKey := archiveArtifactID(job.WorkspaceID, source, resourceID, policy.Policy.Key)
@@ -89,12 +95,15 @@ func (w ArchiveWriter) ArchivePayload(ctx context.Context, owner string, job lif
 		}
 		current, found, readErr := w.artifacts.ByIdempotency(context.WithoutCancel(ctx), job.WorkspaceID, sharedartifact.OwnerLifecycle, "archive", idempotencyKey)
 		if readErr == nil && (!found || current.StorageReference != content.Reference) {
-			_ = w.cleanup.Delete(context.WithoutCancel(ctx), job.WorkspaceID, content.Reference)
+			_ = w.blobs.Delete(context.WithoutCancel(ctx), job.WorkspaceID, content.Reference)
 		}
 	}()
 	digest := sha256.Sum256(payload)
 	if content.Reference == "" || !strings.EqualFold(content.SHA256, hex.EncodeToString(digest[:])) || content.Size != int64(len(payload)) {
 		return false, fmt.Errorf("lifecycle archive content evidence mismatch")
+	}
+	if err := w.verifyContent(ctx, job.WorkspaceID, content.Reference, content.SHA256, content.Size); err != nil {
+		return false, err
 	}
 	metadata, err := json.Marshal(archiveArtifactMetadata{
 		Owner: strings.TrimSpace(owner), SourceTable: strings.TrimSpace(source), ResourceID: strings.TrimSpace(resourceID),
@@ -140,6 +149,25 @@ func (w ArchiveWriter) ArchivePayload(ctx context.Context, owner string, job lif
 		return false, fmt.Errorf("bind Lifecycle archive source Artifact: %w", err)
 	}
 	return created || jobBindingCreated || sourceBindingCreated, nil
+}
+
+func (w ArchiveWriter) verifyContent(ctx context.Context, workspaceID, reference, checksum string, size int64) error {
+	if w.blobs == nil || reference == "" || size < 0 || size == math.MaxInt64 {
+		return fmt.Errorf("lifecycle archive content evidence unavailable")
+	}
+	reader, err := w.blobs.Open(ctx, workspaceID, reference)
+	if err != nil {
+		return fmt.Errorf("open lifecycle archive content: %w", err)
+	}
+	digest := sha256.New()
+	read, readErr := io.Copy(digest, io.LimitReader(reader, size+1))
+	if err := errors.Join(readErr, reader.Close()); err != nil {
+		return fmt.Errorf("read lifecycle archive content: %w", err)
+	}
+	if read != size || !strings.EqualFold(hex.EncodeToString(digest.Sum(nil)), checksum) {
+		return fmt.Errorf("lifecycle archive content evidence mismatch")
+	}
+	return nil
 }
 
 func lifecycleArtifactContext(ctx context.Context) context.Context {
