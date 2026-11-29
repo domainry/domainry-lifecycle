@@ -96,7 +96,7 @@ func physicalID() ormschema.ColumnDefinition {
 func tables() []table {
 	return []table{
 		{LifecycleLegalHoldsTable, []ormschema.ColumnDefinition{physicalID(), key("hold_id"), key("workspace_id"), optionalKey("owner"), optionalKey("resource_type"), optionalKey("resource_id"), optionalKey("created_by"), optionalKey("owner_org_id"), millis("starts_at"), optionalMillis("ends_at"), millis("review_at"), text("payload_json")}, []string{"id"}},
-		{LifecycleCleanupJobsTable, []ormschema.ColumnDefinition{physicalID(), key("job_id"), key("workspace_id"), optionalKey("operation_id"), optionalKey("requested_by"), optionalKey("owner_org_id"), key("policy_key"), key("policy_version"), key("status"), optionalKey("checkpoint_value"), optionalKey("lease_owner"), optionalMillis("lease_expires_at"), ormschema.Column("fencing_token", ormschema.BigInt()).NotNull().DefaultValue(int64(0)), millis("updated_at"), text("payload_json")}, []string{"id"}},
+		{LifecycleCleanupJobsTable, []ormschema.ColumnDefinition{physicalID(), key("job_id"), key("workspace_id"), optionalKey("operation_id"), optionalKey("requested_by"), optionalKey("owner_org_id"), key("policy_key"), key("policy_version"), key("status"), optionalKey("checkpoint_value"), optionalKey("lease_owner"), optionalMillis("lease_expires_at"), ormschema.Column("fencing_token", ormschema.BigInt()).NotNull().DefaultValue(int64(0)), millis("created_at"), optionalMillis("terminal_at"), millis("updated_at"), text("payload_json")}, []string{"id"}},
 	}
 }
 

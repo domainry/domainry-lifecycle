@@ -52,6 +52,21 @@ Retention archives and upload-file metadata are registered in shared
 the host BlobStore. Lifecycle owns neither `_lifecycle_archive_entries` nor
 `_lifecycle_file_artifacts`.
 
+## Monitoring ownership
+
+Lifecycle contributes a typed monitoring provider to the host Runtime. It owns
+`lifecycle.cleanup` backlog, oldest recoverable job, five-minute arrival and
+terminal throughput, drain ETA, cleanup completion SLO, active legal-hold
+count, and the one real local worker slot. Pending, paused, failed, and expired
+running jobs are recoverable backlog; a running job with a live lease is not.
+The worker is unknown before its first tick or after eleven minutes without a
+tick, because Runtime schedules the loop every five minutes.
+
+Audit remains the immutable compliance history owner. Lifecycle deliberately
+does not duplicate Audit event count or event storage, while Audit does not
+infer retention, archive, purge, legal-hold, or cleanup-worker health from its
+event stream.
+
 ## HTTP ownership
 
 The embedded module contributes authenticated management/operations routes

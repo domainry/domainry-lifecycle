@@ -21,22 +21,38 @@ import (
 	lifecycleapplication "github.com/domainry/domainry-lifecycle/internal/application/lifecycle"
 	internalmodel "github.com/domainry/domainry-lifecycle/internal/domain/lifecycle/model"
 	infra "github.com/domainry/domainry-lifecycle/internal/infrastructure/persistence"
+	lifecyclemonitoring "github.com/domainry/domainry-lifecycle/internal/monitoring"
+	"github.com/domainry/domainry-lifecycle/internal/monitoringmodel"
 	modulehttptransport "github.com/domainry/domainry-lifecycle/internal/transport/http/module"
 	metadatasdk "github.com/domainry/domainry-metadata-sdk"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 )
 
 type Binding struct {
-	mu         sync.RWMutex
-	repository infra.LifecycleStore
-	host       modulehost.Host
-	service    *lifecycleapplication.LifecycleApplicationService
-	workers    *lifecycleapplication.WorkerRunner
-	adapters   []modulehttp.Adapter
-	bound      bool
+	mu                 sync.RWMutex
+	repository         infra.LifecycleStore
+	host               modulehost.Host
+	service            *lifecycleapplication.LifecycleApplicationService
+	workers            *lifecycleapplication.WorkerRunner
+	adapters           []modulehttp.Adapter
+	bound              bool
+	monitoringProvider monitoringmodulehost.Provider
+	monitoringRuntime  *lifecyclemonitoring.RuntimeState
 }
 
 func NewBinding(host modulehost.Host, definitions metadatasdk.DefinitionStore) (*Binding, error) {
-	return &Binding{repository: infra.NewLifecycleStore(host, definitions), host: host}, nil
+	repository := infra.NewLifecycleStore(host, definitions)
+	runtimeState := lifecyclemonitoring.NewRuntimeState()
+	provider, err := lifecyclemonitoring.NewProvider(lifecyclemonitoring.Sources{
+		Persistence: repository,
+		Runtime: func() monitoringmodel.RuntimeSnapshot {
+			return runtimeState.Snapshot(time.Now().UTC())
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &Binding{repository: repository, host: host, monitoringProvider: provider, monitoringRuntime: runtimeState}, nil
 }
 
 func (*Binding) Descriptor() sdk.Descriptor {
@@ -102,6 +118,7 @@ func (b *Binding) BindOwners(ctx context.Context, extensions sdk.OwnerExtensions
 	}
 	b.service = service
 	b.workers = lifecycleapplication.NewWorkerRunner(service)
+	b.monitoringRuntime.SetWorkerConfigured(true)
 	b.adapters = []modulehttp.Adapter{adapter}
 	b.bound = true
 	return nil
@@ -140,7 +157,14 @@ func (b *Binding) LocalWorkers() (sdk.LocalWorkers, bool) {
 	if b.workers == nil {
 		return nil, false
 	}
-	return workerBinding{runner: b.workers}, true
+	return workerBinding{runner: b.workers, monitoring: b.monitoringRuntime}, true
+}
+
+func (b *Binding) MonitoringProvider() monitoringmodulehost.Provider {
+	if b == nil {
+		return nil
+	}
+	return b.monitoringProvider
 }
 
 func (b *Binding) application() *lifecycleapplication.LifecycleApplicationService {
@@ -311,10 +335,13 @@ func (b systemBinding) Health(ctx context.Context, scope access.SystemScope, now
 }
 
 type workerBinding struct {
-	runner *lifecycleapplication.WorkerRunner
+	runner     *lifecycleapplication.WorkerRunner
+	monitoring *lifecyclemonitoring.RuntimeState
 }
 
 func (b workerBinding) Tick(ctx context.Context, tick sdk.WorkerTick) (sdk.WorkerTickResult, error) {
+	b.monitoring.BeginWorkerTick(time.Now().UTC())
+	defer b.monitoring.EndWorkerTick(time.Now().UTC())
 	result, err := b.runner.Tick(ctx, lifecycleapplication.WorkerTick{LeaseOwner: tick.LeaseOwner, BatchSize: tick.BatchSize, JobLimit: tick.JobLimit, Now: tick.Now, Scope: tick.Scope})
 	return sdk.WorkerTickResult{ProcessedJobs: result.ProcessedJobs, DeletedArtifacts: result.DeletedArtifacts}, adaptError(err)
 }
@@ -374,6 +401,9 @@ func adaptError(err error) error {
 var _ sdk.Binding = (*Binding)(nil)
 var _ modulehttp.Provider = (*Binding)(nil)
 var _ actioncontract.Provider = (*Binding)(nil)
+var _ interface {
+	MonitoringProvider() monitoringmodulehost.Provider
+} = (*Binding)(nil)
 var _ sdk.Governance = governanceBinding{}
 var _ sdk.System = systemBinding{}
 var _ sdk.LocalWorkers = workerBinding{}
