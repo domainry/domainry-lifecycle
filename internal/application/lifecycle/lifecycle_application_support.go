@@ -115,11 +115,11 @@ func (s *LifecycleApplicationService) audit(ctx context.Context, workspaceID, ev
 }
 
 func lifecycleAuditOperationID(ctx context.Context, payload any) string {
-	if operationID := requestcontext.OwnerExecutionID(ctx); operationID != "" {
-		return operationID
-	}
 	if job, ok := payload.(lifecyclemodel.CleanupJob); ok {
 		return strings.TrimSpace(job.OperationID)
+	}
+	if operationID := requestcontext.OwnerExecutionID(ctx); operationID != "" {
+		return operationID
 	}
 	return ""
 }

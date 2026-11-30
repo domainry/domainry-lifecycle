@@ -112,7 +112,7 @@ func TestLifecycleAuditSeparatesOperationAndOwnerRunIdentities(t *testing.T) {
 	if err := service.audit(ctx, job.WorkspaceID, "lifecycle.cleanup.succeeded", "worker", job.JobID, "policy-1", job); err != nil {
 		t.Fatal(err)
 	}
-	if len(evidence.values) != 1 || evidence.values[0].OperationID != "operation-context" || evidence.values[0].OwnerRunID != job.JobID {
+	if len(evidence.values) != 1 || evidence.values[0].OperationID != "operation-from-job" || evidence.values[0].OwnerRunID != job.JobID {
 		t.Fatalf("correlated evidence=%#v", evidence.values)
 	}
 	if _, duplicated := evidence.values[0].Metadata["owner_run_id"]; duplicated {
@@ -123,6 +123,14 @@ func TestLifecycleAuditSeparatesOperationAndOwnerRunIdentities(t *testing.T) {
 	}
 	if evidence.values[1].OperationID != "operation-from-job" {
 		t.Fatalf("durable cleanup operation identity=%q", evidence.values[1].OperationID)
+	}
+	job.OperationID = ""
+	traceContext := requestcontext.WithOwnerExecutionID(t.Context(), job.JobID)
+	if err := service.audit(traceContext, job.WorkspaceID, "lifecycle.cleanup.succeeded", "worker", job.JobID, "policy-1", job); err != nil {
+		t.Fatal(err)
+	}
+	if evidence.values[2].OperationID != "" {
+		t.Fatalf("framework trace execution leaked into Audit operation identity=%q", evidence.values[2].OperationID)
 	}
 }
 

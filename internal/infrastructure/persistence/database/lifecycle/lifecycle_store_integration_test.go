@@ -114,7 +114,7 @@ func TestLegalHoldsRemainActiveConstraintsAndCleanupJobsRetainFencedCursor(t *te
 	}
 
 	job := lifecyclemodel.CleanupJob{
-		JobID: "cleanup-1", WorkspaceID: "workspace-a", PolicyKey: "records", PolicyVersion: "1", Status: lifecyclemodel.CleanupStatusPending,
+		JobID: "cleanup-1", WorkspaceID: "workspace-a", OperationID: "business-operation", PolicyKey: "records", PolicyVersion: "1", Status: lifecyclemodel.CleanupStatusPending,
 		RequestedBy: "operator", Checkpoint: "page-1", CreatedAt: now, UpdatedAt: now,
 	}
 	if err := repository.SaveCleanupJob(t.Context(), job); err != nil {
@@ -124,9 +124,9 @@ func TestLegalHoldsRemainActiveConstraintsAndCleanupJobsRetainFencedCursor(t *te
 	if err != nil || len(runnable) != 1 || runnable[0].JobID != job.JobID {
 		t.Fatalf("runnable cleanup jobs=%#v err=%v", runnable, err)
 	}
-	claimContext := requestcontext.WithOwnerExecutionID(t.Context(), "operation-cleanup")
+	claimContext := requestcontext.WithOwnerExecutionID(t.Context(), "framework-execution")
 	first, acquired, err := repository.ClaimCleanupJob(claimContext, job.WorkspaceID, job.JobID, "worker-a", time.Minute, now)
-	if err != nil || !acquired || first.OperationID != "operation-cleanup" || first.FencingToken != 1 || first.LeaseOwner != "worker-a" || first.Checkpoint != "page-1" {
+	if err != nil || !acquired || first.OperationID != "business-operation" || first.FencingToken != 1 || first.LeaseOwner != "worker-a" || first.Checkpoint != "page-1" {
 		t.Fatalf("first claim=%#v acquired=%v err=%v", first, acquired, err)
 	}
 	if _, acquired, err := repository.ClaimCleanupJob(t.Context(), job.WorkspaceID, job.JobID, "worker-b", time.Minute, now.Add(30*time.Second)); err != nil || acquired {
@@ -145,7 +145,7 @@ func TestLegalHoldsRemainActiveConstraintsAndCleanupJobsRetainFencedCursor(t *te
 		t.Fatal(err)
 	}
 	persisted, found, err := repository.GetCleanupJob(t.Context(), job.WorkspaceID, job.JobID)
-	if err != nil || !found || persisted.OperationID != "operation-cleanup" || persisted.Checkpoint != "page-2" || persisted.FencingToken != 2 || persisted.Status != lifecyclemodel.CleanupStatusPending {
+	if err != nil || !found || persisted.OperationID != "business-operation" || persisted.Checkpoint != "page-2" || persisted.FencingToken != 2 || persisted.Status != lifecyclemodel.CleanupStatusPending {
 		t.Fatalf("persisted cleanup job=%#v found=%v err=%v", persisted, found, err)
 	}
 }

@@ -2,6 +2,9 @@ package monitoring
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -11,6 +14,27 @@ import (
 
 type persistenceSourceStub struct {
 	snapshot monitoringmodel.PersistenceSnapshot
+}
+
+type lifecycleTraceDetailSourceStub struct {
+	persistenceSourceStub
+	request   monitoringcontract.TraceDetailRequest
+	principal monitoringcontract.TraceDetailPrincipal
+}
+
+func (source *lifecycleTraceDetailSourceStub) LifecycleTraceDetail(_ context.Context, request monitoringcontract.TraceDetailRequest, principal monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error) {
+	source.request, source.principal = request, principal
+	content := json.RawMessage(`{"status":"succeeded"}`)
+	digest := sha256.Sum256(content)
+	return monitoringcontract.TraceDetail{
+		ContractVersion: monitoringcontract.TraceDetailContractVersion, Owner: request.Owner,
+		OwnerExecutionID: request.OwnerExecutionID, ContentReference: request.ContentReference, SpanKind: request.SpanKind,
+		Title: "Lifecycle cleanup job", Redacted: true, RetrievedAt: time.Now().UTC(),
+		Sections: []monitoringcontract.TraceDetailSection{{
+			Key: "durable_state", Label: "Durable state", MediaType: monitoringcontract.TraceDetailMediaTypeJSON, Content: content,
+			PayloadSHA256: hex.EncodeToString(digest[:]), OriginalBytes: int64(len(content)),
+		}},
+	}, nil
 }
 
 func (source persistenceSourceStub) LifecycleMonitoringSnapshot(context.Context, time.Time) (monitoringmodel.PersistenceSnapshot, error) {
@@ -71,6 +95,32 @@ func TestProviderMarksCleanupWorkerUnknownUntilFirstFreshTick(t *testing.T) {
 	}
 	if observation.Capacities[1].State != monitoringcontract.CapacityStateUnknown || observation.Status != monitoringcontract.OwnerStatusDegraded {
 		t.Fatalf("observation=%+v", observation)
+	}
+}
+
+func TestProviderRoutesTraceDetailOnlyToLifecycleSource(t *testing.T) {
+	source := &lifecycleTraceDetailSourceStub{}
+	provider, err := NewProvider(Sources{Persistence: source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempt := 1
+	request := monitoringcontract.TraceDetailRequest{
+		ContractVersion: monitoringcontract.TraceDetailContractVersion, Owner: ownerLifecycle,
+		OwnerExecutionID: "cleanup_0123456789abcdef0123456789abcdef", ContentReference: "cleanup:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		SpanKind: "lifecycle", OperationKey: monitoringmodel.LifecycleCleanupProcessOperation, Attempt: &attempt,
+	}
+	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: "workspace-a", SubjectID: "operator", RequestID: "0123456789abcdef0123456789abcdef"}
+	detail, err := provider.ResolveTraceDetail(t.Context(), request, principal)
+	if err != nil || detail.OwnerExecutionID != request.OwnerExecutionID {
+		t.Fatalf("detail=%+v err=%v", detail, err)
+	}
+	if source.request.OwnerExecutionID != request.OwnerExecutionID || source.principal != principal {
+		t.Fatalf("source request=%+v principal=%+v", source.request, source.principal)
+	}
+	request.Owner = "audit"
+	if _, err = provider.ResolveTraceDetail(t.Context(), request, principal); monitoringcontract.TraceDetailErrorCodeOf(err) != monitoringcontract.TraceDetailErrorInvalid {
+		t.Fatalf("foreign owner err=%v", err)
 	}
 }
 

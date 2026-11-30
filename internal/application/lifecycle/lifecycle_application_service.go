@@ -17,6 +17,7 @@ import (
 	lifecyclemodel "github.com/domainry/domainry-lifecycle/internal/domain/lifecycle/model"
 	lifecyclepersistence "github.com/domainry/domainry-lifecycle/internal/domain/lifecycle/repository"
 	lifecyclepolicy "github.com/domainry/domainry-lifecycle/internal/domain/lifecycle/service"
+	"github.com/domainry/domainry-lifecycle/internal/monitoringmodel"
 )
 
 type LifecycleApplicationDependencies struct {
@@ -255,8 +256,12 @@ func (s *LifecycleApplicationService) CreateCleanupJob(ctx context.Context, job 
 	if err := lifecyclepolicy.ValidateCleanupJob(job); err != nil {
 		return lifecyclemodel.CleanupJob{}, err
 	}
+	producerContext, producerSpan := monitoringmodel.StartCleanupProducerSpan(ctx, job.JobID)
+	traceOutcome := "enqueued"
+	var traceErr error
+	defer func() { monitoringmodel.FinishCleanupSpan(producerSpan, traceOutcome, traceErr) }()
 	var enqueueErr error
-	err = s.withinTransaction(ctx, func(transactionContext context.Context) error {
+	err = s.withinTransaction(producerContext, func(transactionContext context.Context) error {
 		enqueueErr = s.cleanupJobs.SaveCleanupJob(transactionContext, job)
 		if enqueueErr != nil {
 			return enqueueErr
@@ -275,9 +280,11 @@ func (s *LifecycleApplicationService) CreateCleanupJob(ctx context.Context, job 
 		// The unique job ID arbitrates concurrent posts. Read the committed job
 		// after the losing transaction rolls back, including on PostgreSQL.
 		if stored, found, lookupErr := s.replayCleanupSubmission(ctx, job); found {
+			traceOutcome, traceErr = "deduplicated", lookupErr
 			return stored, lookupErr
 		}
 	}
+	traceErr = err
 	return job, err
 }
 
@@ -295,7 +302,7 @@ func (s *LifecycleApplicationService) InspectCleanupJob(ctx context.Context, wor
 	return job, nil
 }
 
-func (s *LifecycleApplicationService) ProcessCleanupJob(ctx context.Context, workspaceID, jobID, leaseOwner string, leaseTTL time.Duration, batchSize int, now time.Time, principal lifecycleaccess.Principal) (lifecyclemodel.CleanupJob, error) {
+func (s *LifecycleApplicationService) ProcessCleanupJob(ctx context.Context, workspaceID, jobID, leaseOwner string, leaseTTL time.Duration, batchSize int, now time.Time, principal lifecycleaccess.Principal) (processed lifecyclemodel.CleanupJob, returnErr error) {
 	if err := lifecycleAuthorizeSystem(principal); err != nil {
 		return lifecyclemodel.CleanupJob{}, err
 	}
@@ -306,9 +313,14 @@ func (s *LifecycleApplicationService) ProcessCleanupJob(ctx context.Context, wor
 	if err != nil || !acquired {
 		return claimed, err
 	}
-	if operationID := requestcontext.OwnerExecutionID(ctx); operationID != "" {
-		claimed.OperationID = operationID
-	}
+	ctx, span := startLifecycleCleanupTrace(ctx, s.cleanupJobs, claimed)
+	defer func() {
+		outcome := string(processed.Status)
+		if outcome == "" {
+			outcome = string(claimed.Status)
+		}
+		monitoringmodel.FinishCleanupSpan(span, outcome, returnErr)
+	}()
 	policyVersion, executor, err := s.policyExecutor(ctx, workspaceID, claimed.PolicyKey, lifecyclepersistence.UnrestrictedDataScopeFilter())
 	if err != nil {
 		return s.failCleanup(ctx, claimed, err, now)

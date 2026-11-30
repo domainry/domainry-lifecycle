@@ -44,7 +44,7 @@ func TestPortableSchemaRendersAllSupportedDialects(t *testing.T) {
 					t.Fatalf("%s migration retained folded subject state table %s", name, retired)
 				}
 			}
-			for _, column := range []string{"created_by", "requested_by", "owner_org_id"} {
+			for _, column := range []string{"created_by", "requested_by", "owner_org_id", "runnable_at", "trace_context"} {
 				if !strings.Contains(joined, column) {
 					t.Fatalf("%s foundation schema omitted %s", name, column)
 				}

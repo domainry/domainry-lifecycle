@@ -13,7 +13,7 @@ var tableOwnership = []schemaownership.Table{
 		Name: LifecycleCleanupJobsTable, Owner: MigrationOwner, Kind: schemaownership.KindEntity, WorkspaceScope: schemaownership.ScopeWorkspace,
 		RetentionClass: schemaownership.RetentionTechnicalTTL, PrimaryKey: []string{"id"},
 		EntityIDColumn: "job_id", EntityIDPrefix: "cleanup", BusinessKey: []string{"job_id"},
-		BoundedQueryPath: "workspace/job identity, bounded global runnable-job claim ordered by update time, and workspace status/lease indexes",
+		BoundedQueryPath: "workspace/job identity and trace-detail resolution, bounded global runnable-job claim ordered by durable runnable time, and workspace status/lease indexes",
 		DeletionPolicy:   "active and replayable jobs are retained; terminal job history becomes purge-eligible only after its configured replay and operational retention window",
 	},
 	{

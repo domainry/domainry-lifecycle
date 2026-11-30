@@ -16,12 +16,12 @@ import (
 
 	auditcontract "github.com/domainry/domainry-audit-sdk/contract"
 	sharedartifact "github.com/domainry/domainry-foundation/artifact"
-	requestcontext "github.com/domainry/domainry-foundation/requestcontext"
 	lifecycleaccess "github.com/domainry/domainry-lifecycle-sdk/access"
 	lifecyclecontract "github.com/domainry/domainry-lifecycle-sdk/contract"
 	"github.com/domainry/domainry-lifecycle-sdk/modulehost"
 	lifecyclemodel "github.com/domainry/domainry-lifecycle/internal/domain/lifecycle/model"
 	lifecyclepersistence "github.com/domainry/domainry-lifecycle/internal/domain/lifecycle/repository"
+	"github.com/domainry/domainry-lifecycle/internal/monitoringmodel"
 	metadatasdk "github.com/domainry/domainry-metadata-sdk"
 	metadatamodulehost "github.com/domainry/domainry-metadata-sdk/modulehost"
 	"github.com/domainry/domainry-orm/query"
@@ -327,6 +327,10 @@ func (s LifecycleStore) ActiveLegalHolds(ctx context.Context, target lifecyclemo
 }
 
 func (s LifecycleStore) SaveCleanupJob(ctx context.Context, job lifecyclemodel.CleanupJob) error {
+	traceContext, err := monitoringmodel.CaptureCleanupTraceContext(ctx, job.JobID)
+	if err != nil {
+		return fmt.Errorf("capture lifecycle cleanup trace context: %w", err)
+	}
 	payload, _ := json.Marshal(job)
 	createdAt := job.CreatedAt
 	if createdAt.IsZero() {
@@ -337,12 +341,12 @@ func (s LifecycleStore) SaveCleanupJob(ctx context.Context, job lifecyclemodel.C
 		terminalAt = job.UpdatedAt
 	}
 	queryValue, args, buildErr := query.NewWorkspaceInsertBuilder(s.renderer, "_lifecycle_cleanup_jobs", job.WorkspaceID).
-		Columns("job_id", "operation_id", "policy_key", "policy_version", "status", "requested_by", "owner_org_id", "checkpoint_value", "lease_owner", "lease_expires_at", "fencing_token", "created_at", "terminal_at", "updated_at", "payload_json").
-		Values(job.JobID, job.OperationID, job.PolicyKey, job.PolicyVersion, job.Status, job.RequestedBy, job.OwnerOrgID, job.Checkpoint, job.LeaseOwner, lifecycleTime(job.LeaseExpiresAt), job.FencingToken, lifecycleTime(createdAt), lifecycleTime(terminalAt), lifecycleTime(job.UpdatedAt), string(payload)).Build()
+		Columns("job_id", "operation_id", "policy_key", "policy_version", "status", "requested_by", "owner_org_id", "checkpoint_value", "lease_owner", "lease_expires_at", "fencing_token", "created_at", "terminal_at", "updated_at", "runnable_at", "trace_context", "payload_json").
+		Values(job.JobID, job.OperationID, job.PolicyKey, job.PolicyVersion, job.Status, job.RequestedBy, job.OwnerOrgID, job.Checkpoint, job.LeaseOwner, lifecycleTime(job.LeaseExpiresAt), job.FencingToken, lifecycleTime(createdAt), lifecycleTime(terminalAt), lifecycleTime(job.UpdatedAt), lifecycleTime(cleanupRunnableAt(job)), traceContext, string(payload)).Build()
 	if buildErr != nil {
 		return fmt.Errorf("build lifecycle cleanup job insert: %w", buildErr)
 	}
-	_, err := s.database(ctx).ExecContext(ctx, queryValue, args...)
+	_, err = s.database(ctx).ExecContext(ctx, queryValue, args...)
 	if err != nil {
 		return fmt.Errorf("save lifecycle cleanup job: %w", err)
 	}
@@ -387,7 +391,7 @@ func (s LifecycleStore) ListRunnableCleanupJobs(ctx context.Context, scope lifec
 	queryValue, args, buildErr := query.NewSelectBuilder(s.renderer, "_lifecycle_cleanup_jobs").Columns("id", "job_id", "payload_json").Where(query.And(
 		query.In("status", lifecyclemodel.CleanupStatusPending, lifecyclemodel.CleanupStatusPaused, lifecyclemodel.CleanupStatusFailed, lifecyclemodel.CleanupStatusRunning),
 		query.Or(query.Equal("lease_owner", ""), query.LessThanOrEqual("lease_expires_at", lifecycleTime(now))),
-	)).OrderBy(query.Ascending("updated_at"), query.Ascending("id")).Limit(limit).Build()
+	)).OrderBy(query.Ascending("runnable_at"), query.Ascending("id")).Limit(limit).Build()
 	if buildErr != nil {
 		return nil, fmt.Errorf("build runnable lifecycle cleanup query: %w", buildErr)
 	}
@@ -420,11 +424,7 @@ func (s LifecycleStore) ClaimCleanupJob(ctx context.Context, workspaceID, id, ow
 	if ttl <= 0 {
 		ttl = 2 * time.Minute
 	}
-	builder := query.NewWorkspaceUpdateBuilder(s.renderer, "_lifecycle_cleanup_jobs", workspaceID)
-	if operationID := requestcontext.OwnerExecutionID(ctx); operationID != "" {
-		builder.Set("operation_id", operationID)
-	}
-	queryValue, args, buildErr := builder.
+	queryValue, args, buildErr := query.NewWorkspaceUpdateBuilder(s.renderer, "_lifecycle_cleanup_jobs", workspaceID).
 		Set("status", lifecyclemodel.CleanupStatusRunning).Set("lease_owner", owner).Set("lease_expires_at", lifecycleTime(now.Add(ttl))).
 		SetExpression("fencing_token", query.Add(query.Column("fencing_token"), query.Value(1))).Set("terminal_at", int64(0)).Set("updated_at", lifecycleTime(now)).
 		Where(query.And(query.Equal("job_id", id), query.In("status", lifecyclemodel.CleanupStatusPending, lifecyclemodel.CleanupStatusPaused, lifecyclemodel.CleanupStatusFailed, lifecyclemodel.CleanupStatusRunning),
@@ -455,7 +455,7 @@ func (s LifecycleStore) UpdateCleanupJob(ctx context.Context, job lifecyclemodel
 	}
 	queryValue, args, buildErr := query.NewWorkspaceUpdateBuilder(s.renderer, "_lifecycle_cleanup_jobs", job.WorkspaceID).
 		Set("operation_id", job.OperationID).Set("status", job.Status).Set("checkpoint_value", job.Checkpoint).Set("lease_owner", job.LeaseOwner).
-		Set("lease_expires_at", lifecycleTime(job.LeaseExpiresAt)).Set("terminal_at", lifecycleTime(terminalAt)).Set("updated_at", lifecycleTime(job.UpdatedAt)).Set("payload_json", string(payload)).
+		Set("lease_expires_at", lifecycleTime(job.LeaseExpiresAt)).Set("terminal_at", lifecycleTime(terminalAt)).Set("updated_at", lifecycleTime(job.UpdatedAt)).Set("runnable_at", lifecycleTime(cleanupRunnableAt(job))).Set("payload_json", string(payload)).
 		Where(query.And(query.Equal("job_id", job.JobID), query.Equal("fencing_token", job.FencingToken))).Build()
 	if buildErr != nil {
 		return fmt.Errorf("build lifecycle cleanup update: %w", buildErr)
@@ -472,6 +472,17 @@ func (s LifecycleStore) UpdateCleanupJob(ctx context.Context, job lifecyclemodel
 		return fmt.Errorf("lifecycle cleanup lease lost")
 	}
 	return nil
+}
+
+func cleanupRunnableAt(job lifecyclemodel.CleanupJob) time.Time {
+	switch job.Status {
+	case lifecyclemodel.CleanupStatusPending, lifecyclemodel.CleanupStatusPaused, lifecyclemodel.CleanupStatusFailed:
+		return job.UpdatedAt
+	case lifecyclemodel.CleanupStatusRunning:
+		return job.LeaseExpiresAt
+	default:
+		return time.Time{}
+	}
 }
 
 func (s LifecycleStore) SaveSubjectRequest(ctx context.Context, request lifecyclemodel.SubjectRequest) error {
