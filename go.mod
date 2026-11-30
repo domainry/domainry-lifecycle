@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/domainry/domainry-audit-sdk v0.1.23
-	github.com/domainry/domainry-foundation v0.2.33
+	github.com/domainry/domainry-foundation v0.2.37
 	github.com/domainry/domainry-identity-sdk v0.1.46
 	github.com/domainry/domainry-lifecycle-sdk v0.1.34
 	github.com/domainry/domainry-metadata-sdk v0.1.21
