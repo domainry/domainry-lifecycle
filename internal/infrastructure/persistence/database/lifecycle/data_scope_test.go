@@ -14,7 +14,7 @@ func TestAllDataScopeAddsNoRangePredicate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	builder := query.NewWorkspaceSelectBuilder(renderer.WithSchema(""), "_lifecycle_legal_holds", "workspace-a").Columns("payload_json")
+	builder := query.NewTenantSelectBuilder(renderer.WithSchema(""), "_lifecycle_legal_holds", "tenant-a").Columns("payload_json")
 	if predicate := dataScopePredicate(lifecyclepersistence.UnrestrictedDataScopeFilter(), "published_by", "owner_org_id"); predicate != nil {
 		t.Fatal("all data scope produced a range predicate")
 	}
@@ -22,11 +22,11 @@ func TestAllDataScopeAddsNoRangePredicate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(statement, `"workspace_id" = ?`) || strings.Contains(statement, "published_by") || strings.Contains(statement, "owner_org_id") {
+	if !strings.Contains(statement, `"tenant_id" = ?`) || strings.Contains(statement, "published_by") || strings.Contains(statement, "owner_org_id") {
 		t.Fatalf("all scope SQL=%s", statement)
 	}
 	store := LifecycleStore{renderer: renderer.WithSchema("")}
-	if store.cleanupJobScopePredicate("workspace-a", lifecyclepersistence.UnrestrictedDataScopeFilter()) != nil {
+	if store.cleanupJobScopePredicate("tenant-a", lifecyclepersistence.UnrestrictedDataScopeFilter()) != nil {
 		t.Fatal("all data scope produced a related-resource subquery")
 	}
 }
@@ -37,7 +37,7 @@ func TestBoundedDataScopeRendersOwnerAndOrganizationInSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	filter := lifecyclepersistence.DataScopeFilter{OwnerUserIDs: []string{"user-a"}, OwnerOrgIDs: []string{"org-a", "org-child"}}
-	statement, args, err := query.NewWorkspaceSelectBuilder(renderer.WithSchema(""), "_subject_requests", "workspace-a").Columns("payload_json").
+	statement, args, err := query.NewTenantSelectBuilder(renderer.WithSchema(""), "_subject_requests", "tenant-a").Columns("payload_json").
 		Where(dataScopePredicate(filter, "requested_by", "owner_org_id")).Build()
 	if err != nil {
 		t.Fatal(err)

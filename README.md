@@ -32,7 +32,7 @@ does not mean the account has been erased.
 
 The account-erasure worker executes only committed Action approvals through the
 existing subject executor. Failed cleanup retains its saved plans and waits
-before retrying. Receipt reads match the exact workspace, organization, binding,
+before retrying. Receipt reads match the exact tenant, organization, binding,
 object and profile. Irreversible owner/file operations cannot run inside the
 staging Action transaction.
 
@@ -77,7 +77,7 @@ redaction, permissions, governance metadata, and typed route contracts.
 
 Every role-facing route rechecks its exact Action permission and compiles that
 same grant's Identity-owned `data_scope` (`all`, `owner`, `org`, `org_child`, or
-`target_org`) into explicit repository predicates. Workspace and scope filters
+`target_org`) into explicit repository predicates. Tenant and scope filters
 are applied by `domainry-orm` while querying; scoped mutations pre-read and
 write under the same host transaction and repeat the filter in the final DML.
 `all` adds no data-range predicate. Lifecycle stores only natural business

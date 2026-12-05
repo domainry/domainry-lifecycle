@@ -79,7 +79,7 @@ func (a *integrationAudit) Append(ctx context.Context, request auditcontract.App
 	}
 	metadata, _ := json.Marshal(event.Metadata)
 	after, _ := json.Marshal(event.After)
-	_, err = a.db.ExecContext(ctx, `INSERT INTO _audit_events (audit_event_id,workspace_id,family,event,object_key,record_id,actor_id,summary,metadata_json,after_json,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`, event.AuditEventID, event.WorkspaceID, event.Family, event.Event, event.ObjectKey, event.RecordID, event.ActorID, event.Summary, string(metadata), string(after), event.CreatedAt)
+	_, err = a.db.ExecContext(ctx, `INSERT INTO _audit_events (audit_event_id,tenant_id,family,event,object_key,record_id,actor_id,summary,metadata_json,after_json,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`, event.AuditEventID, event.TenantID, event.Family, event.Event, event.ObjectKey, event.RecordID, event.ActorID, event.Summary, string(metadata), string(after), event.CreatedAt)
 	if err == nil {
 		err = a.db.QueryRowContext(ctx, `SELECT id FROM _audit_events WHERE audit_event_id = ?`, event.AuditEventID).Scan(&event.ID)
 	}
@@ -93,7 +93,7 @@ func (*integrationAudit) AppendWithin(ctx context.Context, transaction auditcont
 	}
 	metadata, _ := json.Marshal(event.Metadata)
 	after, _ := json.Marshal(event.After)
-	_, err = transaction.ExecContext(ctx, `INSERT INTO _audit_events (audit_event_id,workspace_id,family,event,object_key,record_id,actor_id,summary,metadata_json,after_json,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`, event.AuditEventID, event.WorkspaceID, event.Family, event.Event, event.ObjectKey, event.RecordID, event.ActorID, event.Summary, string(metadata), string(after), event.CreatedAt)
+	_, err = transaction.ExecContext(ctx, `INSERT INTO _audit_events (audit_event_id,tenant_id,family,event,object_key,record_id,actor_id,summary,metadata_json,after_json,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`, event.AuditEventID, event.TenantID, event.Family, event.Event, event.ObjectKey, event.RecordID, event.ActorID, event.Summary, string(metadata), string(after), event.CreatedAt)
 	if err == nil {
 		err = transaction.QueryRowContext(ctx, `SELECT id FROM _audit_events WHERE audit_event_id = ?`, event.AuditEventID).Scan(&event.ID)
 	}
@@ -292,7 +292,7 @@ func newIntegrationHost(t *testing.T) integrationHost {
 	}
 	renderer := dialect.WithSchema("")
 	registrar := &integrationRegistrar{database: db}
-	if _, err := db.ExecContext(t.Context(), `CREATE TABLE _audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, audit_event_id TEXT NOT NULL UNIQUE, workspace_id TEXT NOT NULL, family TEXT NOT NULL, event TEXT NOT NULL, object_key TEXT NOT NULL, record_id TEXT NOT NULL, actor_id TEXT NOT NULL, summary TEXT NOT NULL, metadata_json TEXT NOT NULL, after_json TEXT NOT NULL, created_at BIGINT NOT NULL)`); err != nil {
+	if _, err := db.ExecContext(t.Context(), `CREATE TABLE _audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, audit_event_id TEXT NOT NULL UNIQUE, tenant_id TEXT NOT NULL, family TEXT NOT NULL, event TEXT NOT NULL, object_key TEXT NOT NULL, record_id TEXT NOT NULL, actor_id TEXT NOT NULL, summary TEXT NOT NULL, metadata_json TEXT NOT NULL, after_json TEXT NOT NULL, created_at BIGINT NOT NULL)`); err != nil {
 		t.Fatal(err)
 	}
 	host := integrationHost{
@@ -304,14 +304,14 @@ func newIntegrationHost(t *testing.T) integrationHost {
 }
 
 func integrationIdentityContext(ctx context.Context, principal lifecycleaccess.Principal, scope identitysdk.DataScope) context.Context {
-	bundle := &identitysdk.AccessBundle{Subject: identitysdk.Subject{WorkspaceID: identitysdk.WorkspaceID(principal.WorkspaceID), SubjectID: identitysdk.SubjectID(principal.UserID), OrgID: "org-a", OrgScopeIDs: []string{"org-a"}}}
+	bundle := &identitysdk.AccessBundle{Subject: identitysdk.Subject{TenantID: identitysdk.TenantID(principal.TenantID), SubjectID: identitysdk.SubjectID(principal.UserID), OrgID: "org-a", OrgScopeIDs: []string{"org-a"}}}
 	for permission := range principal.Permissions {
 		separator := strings.LastIndex(permission, ".")
 		resource, action := permission[:separator], permission[separator+1:]
 		bundle.FunctionGrants = append(bundle.FunctionGrants, identitysdk.FunctionGrant{Resource: identitysdk.ResourceType(resource), Action: identitysdk.Action(action), Effect: identitysdk.EffectAllow})
 		bundle.DataPolicies = append(bundle.DataPolicies, identitysdk.DataPolicy{Key: "integration-" + permission, Resource: identitysdk.ResourceType(resource), Action: identitysdk.Action(action), Effect: identitysdk.EffectAllow, DataScopes: []identitysdk.DataScope{scope}})
 	}
-	return identitysdk.WithRequestIdentity(ctx, identitysdk.RequestIdentity{Principal: identitysdk.Principal{Known: true, WorkspaceID: principal.WorkspaceID, UserID: principal.UserID, AccessBundle: bundle}})
+	return identitysdk.WithRequestIdentity(ctx, identitysdk.RequestIdentity{Principal: identitysdk.Principal{Known: true, TenantID: principal.TenantID, UserID: principal.UserID, AccessBundle: bundle}})
 }
 
 func TestModuleRequiresSharedAuditAppender(t *testing.T) {
@@ -354,17 +354,17 @@ func TestBindingOwnsApplicationPersistenceAndHostTransaction(t *testing.T) {
 	if err != nil || len(actions) != 25 {
 		t.Fatalf("Lifecycle Actions=%d err=%v", len(actions), err)
 	}
-	principal := lifecycleaccess.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin", Permissions: map[string]struct{}{
+	principal := lifecycleaccess.Principal{Known: true, TenantID: "tenant-a", UserID: "admin", Permissions: map[string]struct{}{
 		lifecyclesdk.ActionLifecyclePoliciesPublish: {},
 		lifecyclesdk.ActionLifecyclePoliciesList:    {},
 	}}
 	ctx := integrationIdentityContext(t.Context(), principal, identitysdk.DataScopeAll)
-	policy := lifecyclemodel.PolicyVersion{Policy: lifecyclemodel.RetentionPolicy{Key: "records.v1", Version: "1", Owner: "record", Class: lifecyclemodel.RetentionClassProduct, DefaultRetention: 24 * time.Hour, MinimumRetention: time.Hour, WorkspaceMayExtend: true, BackupBehavior: lifecyclemodel.BackupBehaviorStandard, EraseBehavior: lifecyclemodel.EraseBehaviorDelete}, Revision: 1}
+	policy := lifecyclemodel.PolicyVersion{Policy: lifecyclemodel.RetentionPolicy{Key: "records.v1", Version: "1", Owner: "record", Class: lifecyclemodel.RetentionClassProduct, DefaultRetention: 24 * time.Hour, MinimumRetention: time.Hour, TenantMayExtend: true, BackupBehavior: lifecyclemodel.BackupBehaviorStandard, EraseBehavior: lifecyclemodel.EraseBehaviorDelete}, Revision: 1}
 	created, err := binding.Governance().PublishPolicy(ctx, policy, principal)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.WorkspaceID != "workspace-a" || created.Status != lifecyclemodel.PolicyStatusPublished || created.PublishedAt.IsZero() {
+	if created.TenantID != "tenant-a" || created.Status != lifecyclemodel.PolicyStatusPublished || created.PublishedAt.IsZero() {
 		t.Fatalf("server-owned policy fields were not populated: %#v", created)
 	}
 	policies, err := binding.Governance().ListPolicies(ctx, principal)
@@ -372,7 +372,7 @@ func TestBindingOwnsApplicationPersistenceAndHostTransaction(t *testing.T) {
 		t.Fatalf("policies=%#v err=%v", policies, err)
 	}
 	var auditRows int
-	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _audit_events WHERE workspace_id = ?", "workspace-a").Scan(&auditRows); err != nil || auditRows != 1 {
+	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _audit_events WHERE tenant_id = ?", "tenant-a").Scan(&auditRows); err != nil || auditRows != 1 {
 		t.Fatalf("audit rows=%d err=%v", auditRows, err)
 	}
 	var retiredAuditTables int
@@ -462,12 +462,12 @@ func TestModuleSubjectExportBusinessContractEndToEnd(t *testing.T) {
 	}
 
 	principalFor := func(userID, action string) lifecycleaccess.Principal {
-		return lifecycleaccess.Principal{Known: true, WorkspaceID: "workspace-a", UserID: userID, Permissions: map[string]struct{}{action: {}}}
+		return lifecycleaccess.Principal{Known: true, TenantID: "tenant-a", UserID: userID, Permissions: map[string]struct{}{action: {}}}
 	}
 	createPrincipal := principalFor("requester", lifecyclesdk.ActionLifecycleSubjectRequestsCreate)
 	created, err := governance.CreateSubjectRequest(
 		integrationIdentityContext(t.Context(), createPrincipal, identitysdk.DataScopeOwner),
-		lifecyclemodel.SubjectRequest{WorkspaceID: "workspace-a", Kind: lifecyclemodel.SubjectRequestExport, SubjectType: "user", SubjectID: "subject-1", Reason: "portability request"},
+		lifecyclemodel.SubjectRequest{TenantID: "tenant-a", Kind: lifecyclemodel.SubjectRequestExport, SubjectType: "user", SubjectID: "subject-1", Reason: "portability request"},
 		createPrincipal,
 	)
 	if err != nil {
@@ -482,24 +482,24 @@ func TestModuleSubjectExportBusinessContractEndToEnd(t *testing.T) {
 		t.Fatalf("listed subject requests=%#v err=%v", listed, err)
 	}
 	readPrincipal := principalFor("reviewer", lifecyclesdk.ActionLifecycleSubjectRequestsRead)
-	read, err := governance.GetSubjectRequest(integrationIdentityContext(t.Context(), readPrincipal, identitysdk.DataScopeAll), "workspace-a", created.RequestID, readPrincipal)
+	read, err := governance.GetSubjectRequest(integrationIdentityContext(t.Context(), readPrincipal, identitysdk.DataScopeAll), "tenant-a", created.RequestID, readPrincipal)
 	if err != nil || read.RequestID != created.RequestID || read.SubjectID != "subject-1" {
 		t.Fatalf("read subject request=%#v err=%v", read, err)
 	}
 
-	if _, err := governance.VerifySubjectRequest(integrationIdentityContext(t.Context(), createPrincipal, identitysdk.DataScopeOwner), "workspace-a", created.RequestID, "mfa-1", createPrincipal); err == nil || !strings.Contains(err.Error(), "auth.permission_denied") {
+	if _, err := governance.VerifySubjectRequest(integrationIdentityContext(t.Context(), createPrincipal, identitysdk.DataScopeOwner), "tenant-a", created.RequestID, "mfa-1", createPrincipal); err == nil || !strings.Contains(err.Error(), "auth.permission_denied") {
 		t.Fatalf("another Action authorized verify: %v", err)
 	}
 	verifyPrincipal := principalFor("verifier", lifecyclesdk.ActionLifecycleSubjectRequestsVerify)
 	verifyAllContext := integrationIdentityContext(t.Context(), verifyPrincipal, identitysdk.DataScopeAll)
-	if _, err := governance.VerifySubjectRequest(verifyAllContext, "workspace-b", created.RequestID, "mfa-1", verifyPrincipal); err == nil || !strings.Contains(err.Error(), "auth.permission_denied") {
-		t.Fatalf("cross-workspace verify error=%v", err)
+	if _, err := governance.VerifySubjectRequest(verifyAllContext, "tenant-b", created.RequestID, "mfa-1", verifyPrincipal); err == nil || !strings.Contains(err.Error(), "auth.permission_denied") {
+		t.Fatalf("cross-tenant verify error=%v", err)
 	}
 	ownerOnlyVerifier := principalFor("other-user", lifecyclesdk.ActionLifecycleSubjectRequestsVerify)
-	if _, err := governance.VerifySubjectRequest(integrationIdentityContext(t.Context(), ownerOnlyVerifier, identitysdk.DataScopeOwner), "workspace-a", created.RequestID, "mfa-1", ownerOnlyVerifier); err == nil || !strings.Contains(err.Error(), "not_found") {
+	if _, err := governance.VerifySubjectRequest(integrationIdentityContext(t.Context(), ownerOnlyVerifier, identitysdk.DataScopeOwner), "tenant-a", created.RequestID, "mfa-1", ownerOnlyVerifier); err == nil || !strings.Contains(err.Error(), "not_found") {
 		t.Fatalf("owner-scoped verifier accessed another user's request: %v", err)
 	}
-	verified, err := governance.VerifySubjectRequest(verifyAllContext, "workspace-a", created.RequestID, "mfa-1", verifyPrincipal)
+	verified, err := governance.VerifySubjectRequest(verifyAllContext, "tenant-a", created.RequestID, "mfa-1", verifyPrincipal)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -516,7 +516,7 @@ func TestModuleSubjectExportBusinessContractEndToEnd(t *testing.T) {
 	previewOutcomes := make(chan previewOutcome, 2)
 	for range 2 {
 		go func() {
-			request, previewErr := governance.PreviewSubjectRequest(previewContext, "workspace-a", created.RequestID, previewPrincipal)
+			request, previewErr := governance.PreviewSubjectRequest(previewContext, "tenant-a", created.RequestID, previewPrincipal)
 			previewOutcomes <- previewOutcome{request: request, err: previewErr}
 		}()
 	}
@@ -537,11 +537,11 @@ func TestModuleSubjectExportBusinessContractEndToEnd(t *testing.T) {
 		t.Fatalf("concurrent preview outcomes successes=%d conflicts=%d request=%#v", previewSuccesses, previewConflicts, previewed)
 	}
 	var previewAudits int
-	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _audit_events WHERE workspace_id = ? AND event = ? AND record_id = ?", "workspace-a", "lifecycle.subject.previewed", created.RequestID).Scan(&previewAudits); err != nil || previewAudits != 1 {
+	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _audit_events WHERE tenant_id = ? AND event = ? AND record_id = ?", "tenant-a", "lifecycle.subject.previewed", created.RequestID).Scan(&previewAudits); err != nil || previewAudits != 1 {
 		t.Fatalf("preview audit rows=%d err=%v", previewAudits, err)
 	}
 	var subjectAuditAfter string
-	if err := host.db.QueryRowContext(t.Context(), "SELECT after_json FROM _audit_events WHERE workspace_id = ? AND event = ? AND record_id = ?", "workspace-a", "lifecycle.subject.verified", created.RequestID).Scan(&subjectAuditAfter); err != nil {
+	if err := host.db.QueryRowContext(t.Context(), "SELECT after_json FROM _audit_events WHERE tenant_id = ? AND event = ? AND record_id = ?", "tenant-a", "lifecycle.subject.verified", created.RequestID).Scan(&subjectAuditAfter); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(subjectAuditAfter, "subject-1") || strings.Contains(subjectAuditAfter, "mfa-1") || !strings.Contains(subjectAuditAfter, `"status":"verified"`) {
@@ -549,11 +549,11 @@ func TestModuleSubjectExportBusinessContractEndToEnd(t *testing.T) {
 	}
 
 	selfApprover := principalFor("requester", lifecyclesdk.ActionLifecycleSubjectRequestsApprove)
-	if _, err := governance.ApproveSubjectRequest(integrationIdentityContext(t.Context(), selfApprover, identitysdk.DataScopeAll), "workspace-a", created.RequestID, selfApprover); err == nil {
+	if _, err := governance.ApproveSubjectRequest(integrationIdentityContext(t.Context(), selfApprover, identitysdk.DataScopeAll), "tenant-a", created.RequestID, selfApprover); err == nil {
 		t.Fatal("requester self-approval was accepted")
 	}
 	approver := principalFor("approver", lifecyclesdk.ActionLifecycleSubjectRequestsApprove)
-	approved, err := governance.ApproveSubjectRequest(integrationIdentityContext(t.Context(), approver, identitysdk.DataScopeAll), "workspace-a", created.RequestID, approver)
+	approved, err := governance.ApproveSubjectRequest(integrationIdentityContext(t.Context(), approver, identitysdk.DataScopeAll), "tenant-a", created.RequestID, approver)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -563,25 +563,25 @@ func TestModuleSubjectExportBusinessContractEndToEnd(t *testing.T) {
 
 	executor := principalFor("operator", lifecyclesdk.ActionLifecycleSubjectRequestsExecute)
 	executeContext := integrationIdentityContext(t.Context(), executor, identitysdk.DataScopeAll)
-	failed, err := governance.ExecuteSubjectRequest(executeContext, "workspace-a", created.RequestID, executor)
+	failed, err := governance.ExecuteSubjectRequest(executeContext, "tenant-a", created.RequestID, executor)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if failed.Status != lifecyclemodel.SubjectRequestFailed || failed.ExecutionAttempt != 1 || first.exportAttempts != 1 || second.exportAttempts != 1 {
 		t.Fatalf("first execution request=%#v attempts=(%d,%d)", failed, first.exportAttempts, second.exportAttempts)
 	}
-	succeeded, err := governance.ExecuteSubjectRequest(executeContext, "workspace-a", created.RequestID, executor)
+	succeeded, err := governance.ExecuteSubjectRequest(executeContext, "tenant-a", created.RequestID, executor)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if succeeded.Status != lifecyclemodel.SubjectRequestSucceeded || succeeded.ExecutionAttempt != 2 || first.exportAttempts != 1 || second.exportAttempts != 2 {
 		t.Fatalf("retried execution request=%#v attempts=(%d,%d)", succeeded, first.exportAttempts, second.exportAttempts)
 	}
-	artifact, found, err := host.artifacts.ByID(t.Context(), "workspace-a", succeeded.ResultReference)
+	artifact, found, err := host.artifacts.ByID(t.Context(), "tenant-a", succeeded.ResultReference)
 	if err != nil || !found || artifact.Owner != sharedartifact.OwnerLifecycle || artifact.Kind != "subject_export" || artifact.Status != sharedartifact.StatusAvailable || !artifact.ExpiresAt.Equal(succeeded.DownloadExpiresAt) {
 		t.Fatalf("shared subject export Artifact=%#v found=%v err=%v", artifact, found, err)
 	}
-	bindings, err := host.artifacts.Bindings(t.Context(), "workspace-a", artifact.ArtifactID)
+	bindings, err := host.artifacts.Bindings(t.Context(), "tenant-a", artifact.ArtifactID)
 	if err != nil || len(bindings) != 2 {
 		t.Fatalf("shared subject export bindings=%#v err=%v", bindings, err)
 	}
@@ -592,11 +592,11 @@ func TestModuleSubjectExportBusinessContractEndToEnd(t *testing.T) {
 	if bound[sharedartifact.BindingJob] != succeeded.RequestID || bound[sharedartifact.BindingSubject] != succeeded.ResolvedIdentity {
 		t.Fatalf("shared subject export binding identities=%#v", bound)
 	}
-	contentInfo, err := host.content.Stat(t.Context(), "workspace-a", artifact.StorageReference)
+	contentInfo, err := host.content.Stat(t.Context(), "tenant-a", artifact.StorageReference)
 	if err != nil || contentInfo.SHA256 != artifact.ContentSHA256 || contentInfo.Size != artifact.SizeBytes {
 		t.Fatalf("shared subject export content=%#v err=%v", contentInfo, err)
 	}
-	if _, err := governance.ExecuteSubjectRequest(executeContext, "workspace-a", created.RequestID, executor); err == nil {
+	if _, err := governance.ExecuteSubjectRequest(executeContext, "tenant-a", created.RequestID, executor); err == nil {
 		t.Fatal("terminal subject request accepted another execution transition")
 	}
 	if first.exportAttempts != 1 || second.exportAttempts != 2 {
@@ -604,7 +604,7 @@ func TestModuleSubjectExportBusinessContractEndToEnd(t *testing.T) {
 	}
 
 	downloadPrincipal := principalFor("requester", lifecyclesdk.ActionLifecycleSubjectExportsDownload)
-	payload, err := governance.DownloadSubjectExport(integrationIdentityContext(t.Context(), downloadPrincipal, identitysdk.DataScopeOwner), "workspace-a", created.RequestID, downloadPrincipal, time.Now().UTC())
+	payload, err := governance.DownloadSubjectExport(integrationIdentityContext(t.Context(), downloadPrincipal, identitysdk.DataScopeOwner), "tenant-a", created.RequestID, downloadPrincipal, time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -614,7 +614,7 @@ func TestModuleSubjectExportBusinessContractEndToEnd(t *testing.T) {
 	}
 	var persistedStatus string
 	var persistedPayload string
-	if err := host.db.QueryRowContext(t.Context(), "SELECT status, payload_json FROM _subject_requests WHERE workspace_id = ? AND request_id = ?", "workspace-a", created.RequestID).Scan(&persistedStatus, &persistedPayload); err != nil {
+	if err := host.db.QueryRowContext(t.Context(), "SELECT status, payload_json FROM _subject_requests WHERE tenant_id = ? AND request_id = ?", "tenant-a", created.RequestID).Scan(&persistedStatus, &persistedPayload); err != nil {
 		t.Fatal(err)
 	}
 	var persisted lifecyclemodel.SubjectRequest
@@ -636,10 +636,10 @@ func TestModuleSubjectExportBusinessContractEndToEnd(t *testing.T) {
 		t.Fatalf("persisted subject request=%#v status=%q", persisted, persistedStatus)
 	}
 	var stepRows, auditRows int
-	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _subject_steps WHERE workspace_id = ? AND request_id = ?", "workspace-a", created.RequestID).Scan(&stepRows); err != nil || stepRows != 3 {
+	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _subject_steps WHERE tenant_id = ? AND request_id = ?", "tenant-a", created.RequestID).Scan(&stepRows); err != nil || stepRows != 3 {
 		t.Fatalf("execution step rows=%d err=%v", stepRows, err)
 	}
-	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _audit_events WHERE workspace_id = ? AND record_id = ?", "workspace-a", created.RequestID).Scan(&auditRows); err != nil || auditRows != 9 {
+	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _audit_events WHERE tenant_id = ? AND record_id = ?", "tenant-a", created.RequestID).Scan(&auditRows); err != nil || auditRows != 9 {
 		t.Fatalf("subject audit rows=%d err=%v", auditRows, err)
 	}
 }
@@ -659,9 +659,9 @@ func TestModuleMutationRollsBackOnHostTransactionFailure(t *testing.T) {
 	if err := binding.BindOwners(t.Context(), lifecyclesdk.OwnerExtensions{Executors: []lifecyclecontract.OwnerLifecycleExecutor{owner}, SubjectResolver: owner, SubjectHandlers: []lifecyclecontract.SubjectExecutionHandler{owner}, Artifacts: artifacts}); err != nil {
 		t.Fatal(err)
 	}
-	publisher := lifecycleaccess.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "publisher", Permissions: map[string]struct{}{lifecyclesdk.ActionLifecyclePoliciesPublish: {}}}
+	publisher := lifecycleaccess.Principal{Known: true, TenantID: "tenant-a", UserID: "publisher", Permissions: map[string]struct{}{lifecyclesdk.ActionLifecyclePoliciesPublish: {}}}
 	ctx := integrationIdentityContext(t.Context(), publisher, identitysdk.DataScopeAll)
-	policy := lifecyclemodel.PolicyVersion{Policy: lifecyclemodel.RetentionPolicy{Key: "rollback.v1", Version: "1", Owner: "record", Class: lifecyclemodel.RetentionClassProduct, DefaultRetention: 24 * time.Hour, MinimumRetention: time.Hour, WorkspaceMayExtend: true, BackupBehavior: lifecyclemodel.BackupBehaviorStandard, EraseBehavior: lifecyclemodel.EraseBehaviorDelete}}
+	policy := lifecyclemodel.PolicyVersion{Policy: lifecyclemodel.RetentionPolicy{Key: "rollback.v1", Version: "1", Owner: "record", Class: lifecyclemodel.RetentionClassProduct, DefaultRetention: 24 * time.Hour, MinimumRetention: time.Hour, TenantMayExtend: true, BackupBehavior: lifecyclemodel.BackupBehaviorStandard, EraseBehavior: lifecyclemodel.EraseBehaviorDelete}}
 	if _, err := binding.Governance().PublishPolicy(ctx, policy, publisher); err == nil {
 		t.Fatal("host transaction rollback was hidden")
 	} else {
@@ -671,10 +671,10 @@ func TestModuleMutationRollsBackOnHostTransactionFailure(t *testing.T) {
 		}
 	}
 	var policyRows, auditRows int
-	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _definitions WHERE owner = ? AND kind = ? AND source_id = ? AND name = ?", metadatasdk.DefinitionOwnerLifecycle, "retention_policy", "workspace-a", policy.Policy.Key).Scan(&policyRows); err != nil {
+	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _definitions WHERE owner = ? AND kind = ? AND source_id = ? AND name = ?", metadatasdk.DefinitionOwnerLifecycle, "retention_policy", "tenant-a", policy.Policy.Key).Scan(&policyRows); err != nil {
 		t.Fatal(err)
 	}
-	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _audit_events WHERE workspace_id = ? AND record_id = ?", "workspace-a", policy.Policy.Key).Scan(&auditRows); err != nil {
+	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _audit_events WHERE tenant_id = ? AND record_id = ?", "tenant-a", policy.Policy.Key).Scan(&auditRows); err != nil {
 		t.Fatal(err)
 	}
 	if policyRows != 0 || auditRows != 0 {
@@ -687,10 +687,10 @@ func TestModuleMutationRollsBackOnHostTransactionFailure(t *testing.T) {
 	if created.Status != lifecyclemodel.PolicyStatusPublished || created.Revision != 1 {
 		t.Fatalf("retried policy publication=%#v", created)
 	}
-	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _definitions WHERE owner = ? AND kind = ? AND source_id = ? AND name = ?", metadatasdk.DefinitionOwnerLifecycle, "retention_policy", "workspace-a", policy.Policy.Key).Scan(&policyRows); err != nil || policyRows != 1 {
+	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _definitions WHERE owner = ? AND kind = ? AND source_id = ? AND name = ?", metadatasdk.DefinitionOwnerLifecycle, "retention_policy", "tenant-a", policy.Policy.Key).Scan(&policyRows); err != nil || policyRows != 1 {
 		t.Fatalf("retried policy rows=%d err=%v", policyRows, err)
 	}
-	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _audit_events WHERE workspace_id = ? AND record_id = ?", "workspace-a", policy.Policy.Key).Scan(&auditRows); err != nil || auditRows != 1 {
+	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _audit_events WHERE tenant_id = ? AND record_id = ?", "tenant-a", policy.Policy.Key).Scan(&auditRows); err != nil || auditRows != 1 {
 		t.Fatalf("retried audit rows=%d err=%v", auditRows, err)
 	}
 }
@@ -716,12 +716,12 @@ func TestSubjectExecutionRetryReusesCompletedOwnerSteps(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	requester := lifecycleaccess.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "requester", Permissions: map[string]struct{}{
+	requester := lifecycleaccess.Principal{Known: true, TenantID: "tenant-a", UserID: "requester", Permissions: map[string]struct{}{
 		lifecyclesdk.ActionLifecycleSubjectRequestsCreate:  {},
 		lifecyclesdk.ActionLifecycleSubjectRequestsVerify:  {},
 		lifecyclesdk.ActionLifecycleSubjectRequestsPreview: {},
 	}}
-	approver := lifecycleaccess.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "approver", Permissions: map[string]struct{}{
+	approver := lifecycleaccess.Principal{Known: true, TenantID: "tenant-a", UserID: "approver", Permissions: map[string]struct{}{
 		lifecyclesdk.ActionLifecycleSubjectRequestsApprove: {},
 		lifecyclesdk.ActionLifecycleSubjectRequestsExecute: {},
 	}}
@@ -729,35 +729,35 @@ func TestSubjectExecutionRetryReusesCompletedOwnerSteps(t *testing.T) {
 	approverContext := integrationIdentityContext(t.Context(), approver, identitysdk.DataScopeAll)
 	governance := binding.Governance()
 	request, err := governance.CreateSubjectRequest(requesterContext, lifecyclemodel.SubjectRequest{
-		WorkspaceID: "workspace-a", Kind: lifecyclemodel.SubjectRequestExport,
+		TenantID: "tenant-a", Kind: lifecyclemodel.SubjectRequestExport,
 		SubjectType: "user", SubjectID: "subject-1", Reason: "portability request",
 	}, requester)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if request, err = governance.VerifySubjectRequest(requesterContext, "workspace-a", request.RequestID, "mfa-1", requester); err != nil {
+	if request, err = governance.VerifySubjectRequest(requesterContext, "tenant-a", request.RequestID, "mfa-1", requester); err != nil {
 		t.Fatal(err)
 	}
-	if request, err = governance.PreviewSubjectRequest(requesterContext, "workspace-a", request.RequestID, requester); err != nil {
+	if request, err = governance.PreviewSubjectRequest(requesterContext, "tenant-a", request.RequestID, requester); err != nil {
 		t.Fatal(err)
 	}
-	if request, err = governance.ApproveSubjectRequest(approverContext, "workspace-a", request.RequestID, approver); err != nil {
+	if request, err = governance.ApproveSubjectRequest(approverContext, "tenant-a", request.RequestID, approver); err != nil {
 		t.Fatal(err)
 	}
-	if request, err = governance.ExecuteSubjectRequest(approverContext, "workspace-a", request.RequestID, approver); err != nil {
+	if request, err = governance.ExecuteSubjectRequest(approverContext, "tenant-a", request.RequestID, approver); err != nil {
 		t.Fatal(err)
 	}
 	if request.Status != lifecyclemodel.SubjectRequestFailed || first.exportAttempts != 1 || second.exportAttempts != 1 {
 		t.Fatalf("first execution request=%#v attempts=(%d,%d)", request, first.exportAttempts, second.exportAttempts)
 	}
-	if request, err = governance.ExecuteSubjectRequest(approverContext, "workspace-a", request.RequestID, approver); err != nil {
+	if request, err = governance.ExecuteSubjectRequest(approverContext, "tenant-a", request.RequestID, approver); err != nil {
 		t.Fatal(err)
 	}
 	if request.Status != lifecyclemodel.SubjectRequestSucceeded || first.exportAttempts != 1 || second.exportAttempts != 2 {
 		t.Fatalf("retried execution request=%#v attempts=(%d,%d)", request, first.exportAttempts, second.exportAttempts)
 	}
 	var stepRows int
-	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _subject_steps WHERE workspace_id = ? AND request_id = ?", "workspace-a", request.RequestID).Scan(&stepRows); err != nil || stepRows != 3 {
+	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _subject_steps WHERE tenant_id = ? AND request_id = ?", "tenant-a", request.RequestID).Scan(&stepRows); err != nil || stepRows != 3 {
 		t.Fatalf("execution step rows=%d err=%v", stepRows, err)
 	}
 }
@@ -783,22 +783,22 @@ func TestDeletionReplayPreflightsWholeBatchBeforeOwnerSideEffects(t *testing.T) 
 	store := lifecyclestore.NewLifecycleStore(host, host.definitions)
 	now := time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)
 	for _, request := range []internalmodel.SubjectRequest{
-		{RequestID: "request-a", WorkspaceID: "workspace-a", Kind: internalmodel.SubjectRequestErase, Status: internalmodel.SubjectRequestSucceeded, SubjectID: "subject-a", ResolvedIdentity: "identity-a", RequestedBy: "requester", BackupPending: true, ResultReference: "erase-evidence:request-a", CreatedAt: now, UpdatedAt: now},
-		{RequestID: "request-b", WorkspaceID: "workspace-a", Kind: internalmodel.SubjectRequestErase, Status: internalmodel.SubjectRequestSucceeded, SubjectID: "subject-b", ResolvedIdentity: "identity-b", RequestedBy: "requester", BackupPending: true, ResultReference: "erase-evidence:request-b", CreatedAt: now, UpdatedAt: now},
+		{RequestID: "request-a", TenantID: "tenant-a", Kind: internalmodel.SubjectRequestErase, Status: internalmodel.SubjectRequestSucceeded, SubjectID: "subject-a", ResolvedIdentity: "identity-a", RequestedBy: "requester", BackupPending: true, ResultReference: "erase-evidence:request-a", CreatedAt: now, UpdatedAt: now},
+		{RequestID: "request-b", TenantID: "tenant-a", Kind: internalmodel.SubjectRequestErase, Status: internalmodel.SubjectRequestSucceeded, SubjectID: "subject-b", ResolvedIdentity: "identity-b", RequestedBy: "requester", BackupPending: true, ResultReference: "erase-evidence:request-b", CreatedAt: now, UpdatedAt: now},
 	} {
 		if err := store.SaveSubjectRequest(t.Context(), request); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := store.SaveLegalHold(t.Context(), internalmodel.LegalHold{
-		HoldID: "hold-b", WorkspaceID: "workspace-a", ResourceType: "data_subject", ResourceID: "identity-b",
+		HoldID: "hold-b", TenantID: "tenant-a", ResourceType: "data_subject", ResourceID: "identity-b",
 		CreatedBy: "legal", StartsAt: now.Add(-time.Hour), ReviewAt: now.Add(time.Hour),
 	}); err != nil {
 		t.Fatal(err)
 	}
-	principal := lifecycleaccess.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator", Permissions: map[string]struct{}{lifecyclesdk.ActionLifecycleDeletionsReplay: {}}}
+	principal := lifecycleaccess.Principal{Known: true, TenantID: "tenant-a", UserID: "operator", Permissions: map[string]struct{}{lifecyclesdk.ActionLifecycleDeletionsReplay: {}}}
 	ctx := integrationIdentityContext(t.Context(), principal, identitysdk.DataScopeAll)
-	if replayed, err := binding.Governance().ReplayRegisteredDeletions(ctx, "workspace-a", 10, principal); err == nil || replayed != 0 {
+	if replayed, err := binding.Governance().ReplayRegisteredDeletions(ctx, "tenant-a", 10, principal); err == nil || replayed != 0 {
 		t.Fatalf("replayed=%d err=%v", replayed, err)
 	} else if lifecycleErr, ok := err.(*lifecyclesdk.Error); !ok || lifecycleErr.Class != lifecyclesdk.ErrorClassConflict || lifecycleErr.Code != "lifecycle.legal_hold.active" {
 		t.Fatalf("legal-hold replay error=%#v", err)
@@ -807,7 +807,7 @@ func TestDeletionReplayPreflightsWholeBatchBeforeOwnerSideEffects(t *testing.T) 
 		t.Fatalf("owner side effects started before full-batch preflight: calls=%d", handler.calls)
 	}
 	var audits int
-	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _audit_events WHERE workspace_id = ? AND event = ?", "workspace-a", "lifecycle.deletion.replayed").Scan(&audits); err != nil || audits != 0 {
+	if err := host.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM _audit_events WHERE tenant_id = ? AND event = ?", "tenant-a", "lifecycle.deletion.replayed").Scan(&audits); err != nil || audits != 0 {
 		t.Fatalf("replay audit rows=%d err=%v", audits, err)
 	}
 }

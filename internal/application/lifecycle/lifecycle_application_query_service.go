@@ -16,7 +16,7 @@ func (s *LifecycleApplicationService) Metrics(ctx context.Context, principal lif
 	if err != nil {
 		return lifecyclemodel.Metrics{}, err
 	}
-	return s.evidence.Metrics(ctx, principal.WorkspaceID, now, filter)
+	return s.evidence.Metrics(ctx, principal.TenantID, now, filter)
 }
 
 func (s *LifecycleApplicationService) HealthForSystem(ctx context.Context, scope lifecycleaccess.SystemScope, now time.Time) (map[string]any, error) {
@@ -35,9 +35,9 @@ func (s *LifecycleApplicationService) ListArchiveEntries(ctx context.Context, so
 	if err != nil {
 		return nil, err
 	}
-	entries, err := s.evidence.ListArchiveEntries(ctx, principal.WorkspaceID, sourceTable, limit, filter)
+	entries, err := s.evidence.ListArchiveEntries(ctx, principal.TenantID, sourceTable, limit, filter)
 	if err == nil {
-		err = s.audit(ctx, principal.WorkspaceID, "lifecycle.archive.listed", principal.UserID, sourceTable, "", map[string]any{"count": len(entries)})
+		err = s.audit(ctx, principal.TenantID, "lifecycle.archive.listed", principal.UserID, sourceTable, "", map[string]any{"count": len(entries)})
 	}
 	return entries, err
 }
@@ -47,9 +47,9 @@ func (s *LifecycleApplicationService) ListLegalHolds(ctx context.Context, limit 
 	if err != nil {
 		return nil, err
 	}
-	holds, err := s.legalHolds.ListLegalHolds(ctx, principal.WorkspaceID, limit, filter)
+	holds, err := s.legalHolds.ListLegalHolds(ctx, principal.TenantID, limit, filter)
 	if err == nil {
-		err = s.audit(ctx, principal.WorkspaceID, "lifecycle.legal_holds.listed", principal.UserID, "", "", map[string]any{"count": len(holds)})
+		err = s.audit(ctx, principal.TenantID, "lifecycle.legal_holds.listed", principal.UserID, "", "", map[string]any{"count": len(holds)})
 	}
 	return holds, err
 }
@@ -59,15 +59,15 @@ func (s *LifecycleApplicationService) ListSubjectRequests(ctx context.Context, l
 	if err != nil {
 		return nil, err
 	}
-	return s.subjectRequests.ListSubjectRequests(ctx, principal.WorkspaceID, limit, filter)
+	return s.subjectRequests.ListSubjectRequests(ctx, principal.TenantID, limit, filter)
 }
 
-func (s *LifecycleApplicationService) GetSubjectRequest(ctx context.Context, workspaceID, requestID string, principal lifecycleaccess.Principal) (lifecyclemodel.SubjectRequest, error) {
-	filter, err := lifecycleWorkspaceDataScope(ctx, principal, workspaceID, lifecyclesdk.ActionLifecycleSubjectRequestsRead)
+func (s *LifecycleApplicationService) GetSubjectRequest(ctx context.Context, tenantID, requestID string, principal lifecycleaccess.Principal) (lifecyclemodel.SubjectRequest, error) {
+	filter, err := lifecycleTenantDataScope(ctx, principal, tenantID, lifecyclesdk.ActionLifecycleSubjectRequestsRead)
 	if err != nil {
 		return lifecyclemodel.SubjectRequest{}, err
 	}
-	return s.subjectRequest(ctx, workspaceID, requestID, filter)
+	return s.subjectRequest(ctx, tenantID, requestID, filter)
 }
 
 func (s *LifecycleApplicationService) ListExternalErasures(ctx context.Context, requestID string, principal lifecycleaccess.Principal) ([]lifecyclemodel.ExternalErasure, error) {
@@ -75,7 +75,7 @@ func (s *LifecycleApplicationService) ListExternalErasures(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
-	items, err := s.subjectRequests.ListExternalErasures(ctx, principal.WorkspaceID, requestID, filter)
+	items, err := s.subjectRequests.ListExternalErasures(ctx, principal.TenantID, requestID, filter)
 	for index := range items {
 		items[index] = sanitizedExternalErasure(items[index])
 	}
@@ -94,14 +94,14 @@ func (s *LifecycleApplicationService) ReconcileExternalErasure(ctx context.Conte
 	err = s.withinTransaction(ctx, func(transactionContext context.Context) error {
 		var found bool
 		var reconcileErr error
-		item, found, reconcileErr = s.subjectRequests.ReconcileExternalErasure(transactionContext, principal.WorkspaceID, id, evidence, now, filter)
+		item, found, reconcileErr = s.subjectRequests.ReconcileExternalErasure(transactionContext, principal.TenantID, id, evidence, now, filter)
 		if reconcileErr != nil {
 			return reconcileErr
 		}
 		if !found {
 			return lifecycleNotFound(fmt.Errorf("external erasure not found"))
 		}
-		return s.audit(transactionContext, principal.WorkspaceID, "lifecycle.external_erasure.reconciled", principal.UserID, item.RequestID, "", item)
+		return s.audit(transactionContext, principal.TenantID, "lifecycle.external_erasure.reconciled", principal.UserID, item.RequestID, "", item)
 	})
 	if err != nil {
 		return lifecyclemodel.ExternalErasure{}, err
@@ -114,21 +114,21 @@ func sanitizedExternalErasure(item lifecyclemodel.ExternalErasure) lifecyclemode
 	return item
 }
 
-func (s *LifecycleApplicationService) DownloadSubjectExport(ctx context.Context, workspaceID, requestID string, principal lifecycleaccess.Principal, now time.Time) (json.RawMessage, error) {
-	filter, err := lifecycleWorkspaceDataScope(ctx, principal, workspaceID, lifecyclesdk.ActionLifecycleSubjectExportsDownload)
+func (s *LifecycleApplicationService) DownloadSubjectExport(ctx context.Context, tenantID, requestID string, principal lifecycleaccess.Principal, now time.Time) (json.RawMessage, error) {
+	filter, err := lifecycleTenantDataScope(ctx, principal, tenantID, lifecyclesdk.ActionLifecycleSubjectExportsDownload)
 	if err != nil {
 		return nil, err
 	}
-	request, err := s.subjectRequest(ctx, workspaceID, requestID, filter)
+	request, err := s.subjectRequest(ctx, tenantID, requestID, filter)
 	if err != nil {
 		return nil, err
 	}
 	if request.Kind != lifecyclemodel.SubjectRequestExport || request.Status != lifecyclemodel.SubjectRequestSucceeded || request.DownloadExpiresAt.IsZero() || !now.Before(request.DownloadExpiresAt) || s.artifacts == nil {
 		return nil, lifecycleUnavailable(fmt.Errorf("subject export unavailable or expired"))
 	}
-	payload, err := s.artifacts.ReadSubjectExport(ctx, workspaceID, request.ResultReference, now)
+	payload, err := s.artifacts.ReadSubjectExport(ctx, tenantID, request.ResultReference, now)
 	if err != nil {
 		return nil, err
 	}
-	return payload, s.audit(ctx, workspaceID, "lifecycle.subject.export_downloaded", principal.UserID, request.RequestID, "", map[string]any{"request_id": request.RequestID})
+	return payload, s.audit(ctx, tenantID, "lifecycle.subject.export_downloaded", principal.UserID, request.RequestID, "", map[string]any{"request_id": request.RequestID})
 }

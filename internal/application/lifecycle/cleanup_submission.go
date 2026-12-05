@@ -32,7 +32,7 @@ func WithAuditCleanupJobSubmission(ctx context.Context, key string) context.Cont
 }
 
 func (s *LifecycleApplicationService) replayCleanupSubmission(ctx context.Context, job lifecyclemodel.CleanupJob) (lifecyclemodel.CleanupJob, bool, error) {
-	stored, found, err := s.cleanupJobs.GetCleanupJob(ctx, job.WorkspaceID, job.JobID)
+	stored, found, err := s.cleanupJobs.GetCleanupJob(ctx, job.TenantID, job.JobID)
 	if err != nil || !found {
 		return stored, found, err
 	}

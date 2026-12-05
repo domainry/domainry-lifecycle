@@ -63,7 +63,7 @@ func NewLifecycleApplicationService(ctx context.Context, deps LifecycleApplicati
 }
 
 func (s *LifecycleApplicationService) PublishPolicy(ctx context.Context, version lifecyclemodel.PolicyVersion, principal lifecycleaccess.Principal) (lifecyclemodel.PolicyVersion, error) {
-	filter, err := lifecycleCreationDataScope(ctx, principal, principal.WorkspaceID, lifecyclesdk.ActionLifecyclePoliciesPublish)
+	filter, err := lifecycleCreationDataScope(ctx, principal, principal.TenantID, lifecyclesdk.ActionLifecyclePoliciesPublish)
 	if err != nil {
 		return lifecyclemodel.PolicyVersion{}, err
 	}
@@ -72,7 +72,7 @@ func (s *LifecycleApplicationService) PublishPolicy(ctx context.Context, version
 	}
 	version.PublishedBy = principal.UserID
 	version.OwnerOrgID = filter.SubjectOrgID
-	version.WorkspaceID = principal.WorkspaceID
+	version.TenantID = principal.TenantID
 	if version.Status == "" {
 		version.Status = lifecyclemodel.PolicyStatusPublished
 	}
@@ -80,11 +80,11 @@ func (s *LifecycleApplicationService) PublishPolicy(ctx context.Context, version
 		version.PublishedAt = time.Now().UTC()
 	}
 	err = s.withinTransaction(ctx, func(transactionContext context.Context) error {
-		_, anyFound, err := s.policies.LatestPolicy(transactionContext, principal.WorkspaceID, version.Policy.Key, lifecyclepersistence.UnrestrictedDataScopeFilter())
+		_, anyFound, err := s.policies.LatestPolicy(transactionContext, principal.TenantID, version.Policy.Key, lifecyclepersistence.UnrestrictedDataScopeFilter())
 		if err != nil {
 			return err
 		}
-		previous, found, err := s.policies.LatestPolicy(transactionContext, principal.WorkspaceID, version.Policy.Key, filter)
+		previous, found, err := s.policies.LatestPolicy(transactionContext, principal.TenantID, version.Policy.Key, filter)
 		if err != nil {
 			return err
 		}
@@ -109,7 +109,7 @@ func (s *LifecycleApplicationService) PublishPolicy(ctx context.Context, version
 		if err := s.policies.SavePolicy(transactionContext, version); err != nil {
 			return err
 		}
-		return s.audit(transactionContext, principal.WorkspaceID, "lifecycle.policy.published", principal.UserID, version.Policy.Key, version.Policy.Key, version)
+		return s.audit(transactionContext, principal.TenantID, "lifecycle.policy.published", principal.UserID, version.Policy.Key, version.Policy.Key, version)
 	})
 	return version, err
 }
@@ -119,16 +119,16 @@ func (s *LifecycleApplicationService) ListPolicies(ctx context.Context, principa
 	if err != nil {
 		return nil, err
 	}
-	return s.policies.ListPolicies(ctx, principal.WorkspaceID, filter)
+	return s.policies.ListPolicies(ctx, principal.TenantID, filter)
 }
 
 func (s *LifecycleApplicationService) CreateLegalHold(ctx context.Context, hold lifecyclemodel.LegalHold, principal lifecycleaccess.Principal) (lifecyclemodel.LegalHold, error) {
-	filter, err := lifecycleCreationDataScope(ctx, principal, principal.WorkspaceID, lifecyclesdk.ActionLifecycleLegalHoldsCreate)
+	filter, err := lifecycleCreationDataScope(ctx, principal, principal.TenantID, lifecyclesdk.ActionLifecycleLegalHoldsCreate)
 	if err != nil {
 		return lifecyclemodel.LegalHold{}, err
 	}
-	if hold.WorkspaceID != principal.WorkspaceID {
-		return lifecyclemodel.LegalHold{}, lifecycleForbidden(fmt.Errorf("lifecycle workspace scope mismatch"))
+	if hold.TenantID != principal.TenantID {
+		return lifecyclemodel.LegalHold{}, lifecycleForbidden(fmt.Errorf("lifecycle tenant scope mismatch"))
 	}
 	hold.HoldID, err = entityid.New("hold")
 	if err != nil {
@@ -142,7 +142,7 @@ func (s *LifecycleApplicationService) CreateLegalHold(ctx context.Context, hold 
 		if err := s.legalHolds.SaveLegalHold(transactionContext, hold); err != nil {
 			return err
 		}
-		stored, found, err := s.legalHolds.GetLegalHold(transactionContext, hold.WorkspaceID, hold.HoldID, filter)
+		stored, found, err := s.legalHolds.GetLegalHold(transactionContext, hold.TenantID, hold.HoldID, filter)
 		if err != nil {
 			return fmt.Errorf("reload created legal hold: %w", err)
 		}
@@ -150,13 +150,13 @@ func (s *LifecycleApplicationService) CreateLegalHold(ctx context.Context, hold 
 			return fmt.Errorf("reload created legal hold: not found")
 		}
 		hold = stored
-		return s.audit(transactionContext, hold.WorkspaceID, "lifecycle.legal_hold.created", principal.UserID, hold.HoldID, "", hold)
+		return s.audit(transactionContext, hold.TenantID, "lifecycle.legal_hold.created", principal.UserID, hold.HoldID, "", hold)
 	})
 	return hold, err
 }
 
-func (s *LifecycleApplicationService) EndLegalHold(ctx context.Context, workspaceID, holdID, authority, evidence string, endedAt time.Time, principal lifecycleaccess.Principal) (lifecyclemodel.LegalHold, error) {
-	filter, err := lifecycleWorkspaceDataScope(ctx, principal, workspaceID, lifecyclesdk.ActionLifecycleLegalHoldsEnd)
+func (s *LifecycleApplicationService) EndLegalHold(ctx context.Context, tenantID, holdID, authority, evidence string, endedAt time.Time, principal lifecycleaccess.Principal) (lifecyclemodel.LegalHold, error) {
+	filter, err := lifecycleTenantDataScope(ctx, principal, tenantID, lifecyclesdk.ActionLifecycleLegalHoldsEnd)
 	if err != nil {
 		return lifecyclemodel.LegalHold{}, err
 	}
@@ -164,7 +164,7 @@ func (s *LifecycleApplicationService) EndLegalHold(ctx context.Context, workspac
 	err = s.withinTransaction(ctx, func(transactionContext context.Context) error {
 		var found bool
 		var err error
-		hold, found, err = s.legalHolds.GetLegalHold(transactionContext, workspaceID, holdID, filter)
+		hold, found, err = s.legalHolds.GetLegalHold(transactionContext, tenantID, holdID, filter)
 		if err != nil || !found {
 			return lifecycleNotFound(fmt.Errorf("legal hold not found"))
 		}
@@ -179,17 +179,17 @@ func (s *LifecycleApplicationService) EndLegalHold(ctx context.Context, workspac
 		if !updated {
 			return lifecycleNotFound(fmt.Errorf("legal hold not found"))
 		}
-		return s.audit(transactionContext, workspaceID, "lifecycle.legal_hold.ended", principal.UserID, hold.HoldID, "", hold)
+		return s.audit(transactionContext, tenantID, "lifecycle.legal_hold.ended", principal.UserID, hold.HoldID, "", hold)
 	})
 	return hold, err
 }
 
-func (s *LifecycleApplicationService) PreviewCleanup(ctx context.Context, workspaceID, policyKey string, principal lifecycleaccess.Principal, now time.Time) (lifecyclecontract.CleanupPreview, error) {
-	filter, err := lifecycleWorkspaceDataScope(ctx, principal, workspaceID, lifecyclesdk.ActionLifecycleCleanupPreview)
+func (s *LifecycleApplicationService) PreviewCleanup(ctx context.Context, tenantID, policyKey string, principal lifecycleaccess.Principal, now time.Time) (lifecyclecontract.CleanupPreview, error) {
+	filter, err := lifecycleTenantDataScope(ctx, principal, tenantID, lifecyclesdk.ActionLifecycleCleanupPreview)
 	if err != nil {
 		return lifecyclecontract.CleanupPreview{}, err
 	}
-	policyVersion, executor, err := s.policyExecutor(ctx, workspaceID, policyKey, filter)
+	policyVersion, executor, err := s.policyExecutor(ctx, tenantID, policyKey, filter)
 	if err != nil {
 		return lifecyclecontract.CleanupPreview{}, err
 	}
@@ -197,7 +197,7 @@ func (s *LifecycleApplicationService) PreviewCleanup(ctx context.Context, worksp
 	if err != nil {
 		return lifecyclecontract.CleanupPreview{}, err
 	}
-	return executor.Preview(ctx, workspaceID, externalPolicy, now)
+	return executor.Preview(ctx, tenantID, externalPolicy, now)
 }
 
 func (s *LifecycleApplicationService) CreateCleanupJob(ctx context.Context, job lifecyclemodel.CleanupJob, principal lifecycleaccess.Principal) (lifecyclemodel.CleanupJob, error) {
@@ -206,7 +206,7 @@ func (s *LifecycleApplicationService) CreateCleanupJob(ctx context.Context, job 
 	if submission.auditOnly {
 		permission = ActionLifecycleAuditCleanupJobsCreate
 	}
-	filter, err := lifecycleCreationDataScope(ctx, principal, job.WorkspaceID, permission)
+	filter, err := lifecycleCreationDataScope(ctx, principal, job.TenantID, permission)
 	if err != nil {
 		return lifecyclemodel.CleanupJob{}, err
 	}
@@ -217,7 +217,7 @@ func (s *LifecycleApplicationService) CreateCleanupJob(ctx context.Context, job 
 	job.RequestedBy, job.OwnerOrgID = principal.UserID, filter.SubjectOrgID
 	key := submission.key
 	if key != "" {
-		job.JobID, err = entityid.Derive("cleanup", permission, job.WorkspaceID, job.RequestedBy, key)
+		job.JobID, err = entityid.Derive("cleanup", permission, job.TenantID, job.RequestedBy, key)
 	} else {
 		job.JobID, err = entityid.New("cleanup")
 	}
@@ -232,7 +232,7 @@ func (s *LifecycleApplicationService) CreateCleanupJob(ctx context.Context, job 
 	// The exact create grant scopes the new cleanup job, whose requester and
 	// organization are server-owned below. The referenced policy is an internal
 	// prerequisite, not a cleanup-job record selected by the caller.
-	policyVersion, executor, err := s.policyExecutor(ctx, job.WorkspaceID, job.PolicyKey, lifecyclepersistence.UnrestrictedDataScopeFilter())
+	policyVersion, executor, err := s.policyExecutor(ctx, job.TenantID, job.PolicyKey, lifecyclepersistence.UnrestrictedDataScopeFilter())
 	if err != nil {
 		return lifecyclemodel.CleanupJob{}, err
 	}
@@ -248,7 +248,7 @@ func (s *LifecycleApplicationService) CreateCleanupJob(ctx context.Context, job 
 	if err != nil {
 		return lifecyclemodel.CleanupJob{}, err
 	}
-	preview, err := executor.Preview(ctx, job.WorkspaceID, externalPolicy, job.CreatedAt)
+	preview, err := executor.Preview(ctx, job.TenantID, externalPolicy, job.CreatedAt)
 	if err != nil {
 		return lifecyclemodel.CleanupJob{}, err
 	}
@@ -266,7 +266,7 @@ func (s *LifecycleApplicationService) CreateCleanupJob(ctx context.Context, job 
 		if enqueueErr != nil {
 			return enqueueErr
 		}
-		stored, found, err := s.cleanupJobs.GetCleanupJob(transactionContext, job.WorkspaceID, job.JobID)
+		stored, found, err := s.cleanupJobs.GetCleanupJob(transactionContext, job.TenantID, job.JobID)
 		if err != nil {
 			return fmt.Errorf("reload created cleanup job: %w", err)
 		}
@@ -274,7 +274,7 @@ func (s *LifecycleApplicationService) CreateCleanupJob(ctx context.Context, job 
 			return fmt.Errorf("reload created cleanup job: not found")
 		}
 		job = stored
-		return s.audit(transactionContext, job.WorkspaceID, "lifecycle.cleanup.created", principal.UserID, job.JobID, job.PolicyKey, job)
+		return s.audit(transactionContext, job.TenantID, "lifecycle.cleanup.created", principal.UserID, job.JobID, job.PolicyKey, job)
 	})
 	if enqueueErr != nil && key != "" {
 		// The unique job ID arbitrates concurrent posts. Read the committed job
@@ -288,11 +288,11 @@ func (s *LifecycleApplicationService) CreateCleanupJob(ctx context.Context, job 
 	return job, err
 }
 
-func (s *LifecycleApplicationService) InspectCleanupJob(ctx context.Context, workspaceID, jobID string, principal lifecycleaccess.Principal) (lifecyclemodel.CleanupJob, error) {
+func (s *LifecycleApplicationService) InspectCleanupJob(ctx context.Context, tenantID, jobID string, principal lifecycleaccess.Principal) (lifecyclemodel.CleanupJob, error) {
 	if err := lifecycleAuthorizeSystem(principal); err != nil {
 		return lifecyclemodel.CleanupJob{}, err
 	}
-	job, found, err := s.cleanupJobs.GetCleanupJob(ctx, strings.TrimSpace(workspaceID), strings.TrimSpace(jobID))
+	job, found, err := s.cleanupJobs.GetCleanupJob(ctx, strings.TrimSpace(tenantID), strings.TrimSpace(jobID))
 	if err != nil {
 		return lifecyclemodel.CleanupJob{}, err
 	}
@@ -302,14 +302,14 @@ func (s *LifecycleApplicationService) InspectCleanupJob(ctx context.Context, wor
 	return job, nil
 }
 
-func (s *LifecycleApplicationService) ProcessCleanupJob(ctx context.Context, workspaceID, jobID, leaseOwner string, leaseTTL time.Duration, batchSize int, now time.Time, principal lifecycleaccess.Principal) (processed lifecyclemodel.CleanupJob, returnErr error) {
+func (s *LifecycleApplicationService) ProcessCleanupJob(ctx context.Context, tenantID, jobID, leaseOwner string, leaseTTL time.Duration, batchSize int, now time.Time, principal lifecycleaccess.Principal) (processed lifecyclemodel.CleanupJob, returnErr error) {
 	if err := lifecycleAuthorizeSystem(principal); err != nil {
 		return lifecyclemodel.CleanupJob{}, err
 	}
 	if batchSize <= 0 || batchSize > 1000 {
 		batchSize = 100
 	}
-	claimed, acquired, err := s.cleanupJobs.ClaimCleanupJob(ctx, workspaceID, jobID, leaseOwner, leaseTTL, now)
+	claimed, acquired, err := s.cleanupJobs.ClaimCleanupJob(ctx, tenantID, jobID, leaseOwner, leaseTTL, now)
 	if err != nil || !acquired {
 		return claimed, err
 	}
@@ -321,11 +321,11 @@ func (s *LifecycleApplicationService) ProcessCleanupJob(ctx context.Context, wor
 		}
 		monitoringmodel.FinishCleanupSpan(span, outcome, returnErr)
 	}()
-	policyVersion, executor, err := s.policyExecutor(ctx, workspaceID, claimed.PolicyKey, lifecyclepersistence.UnrestrictedDataScopeFilter())
+	policyVersion, executor, err := s.policyExecutor(ctx, tenantID, claimed.PolicyKey, lifecyclepersistence.UnrestrictedDataScopeFilter())
 	if err != nil {
 		return s.failCleanup(ctx, claimed, err, now)
 	}
-	holds, err := s.legalHolds.ActiveLegalHolds(ctx, lifecyclemodel.ResourceTarget{WorkspaceID: workspaceID, Owner: policyVersion.Policy.Owner, ResourceID: "*"}, now)
+	holds, err := s.legalHolds.ActiveLegalHolds(ctx, lifecyclemodel.ResourceTarget{TenantID: tenantID, Owner: policyVersion.Policy.Owner, ResourceID: "*"}, now)
 	if err != nil {
 		return s.failCleanup(ctx, claimed, err, now)
 	}
@@ -370,13 +370,13 @@ func (s *LifecycleApplicationService) ProcessCleanupJob(ctx context.Context, wor
 		if claimed.Status != lifecyclemodel.CleanupStatusSucceeded {
 			return nil
 		}
-		return s.audit(transactionContext, workspaceID, "lifecycle.cleanup.succeeded", principal.UserID, claimed.JobID, claimed.PolicyKey, claimed)
+		return s.audit(transactionContext, tenantID, "lifecycle.cleanup.succeeded", principal.UserID, claimed.JobID, claimed.PolicyKey, claimed)
 	})
 	return claimed, err
 }
 
 func (s *LifecycleApplicationService) CreateSubjectRequest(ctx context.Context, request lifecyclemodel.SubjectRequest, principal lifecycleaccess.Principal) (lifecyclemodel.SubjectRequest, error) {
-	filter, err := lifecycleCreationDataScope(ctx, principal, request.WorkspaceID, lifecyclesdk.ActionLifecycleSubjectRequestsCreate)
+	filter, err := lifecycleCreationDataScope(ctx, principal, request.TenantID, lifecyclesdk.ActionLifecycleSubjectRequestsCreate)
 	if err != nil {
 		return lifecyclemodel.SubjectRequest{}, err
 	}
@@ -396,7 +396,7 @@ func (s *LifecycleApplicationService) CreateSubjectRequest(ctx context.Context, 
 		if err := s.subjectRequests.SaveSubjectRequest(transactionContext, request); err != nil {
 			return err
 		}
-		stored, found, err := s.subjectRequests.GetSubjectRequest(transactionContext, request.WorkspaceID, request.RequestID, filter)
+		stored, found, err := s.subjectRequests.GetSubjectRequest(transactionContext, request.TenantID, request.RequestID, filter)
 		if err != nil {
 			return fmt.Errorf("reload created subject request: %w", err)
 		}
@@ -404,24 +404,24 @@ func (s *LifecycleApplicationService) CreateSubjectRequest(ctx context.Context, 
 			return fmt.Errorf("reload created subject request: not found")
 		}
 		request = stored
-		return s.audit(transactionContext, request.WorkspaceID, "lifecycle.subject.requested", principal.UserID, request.RequestID, "", request)
+		return s.audit(transactionContext, request.TenantID, "lifecycle.subject.requested", principal.UserID, request.RequestID, "", request)
 	})
 	return request, err
 }
 
-func (s *LifecycleApplicationService) VerifySubjectRequest(ctx context.Context, workspaceID, requestID, secondFactor string, principal lifecycleaccess.Principal) (lifecyclemodel.SubjectRequest, error) {
-	filter, err := lifecycleWorkspaceDataScope(ctx, principal, workspaceID, lifecyclesdk.ActionLifecycleSubjectRequestsVerify)
+func (s *LifecycleApplicationService) VerifySubjectRequest(ctx context.Context, tenantID, requestID, secondFactor string, principal lifecycleaccess.Principal) (lifecyclemodel.SubjectRequest, error) {
+	filter, err := lifecycleTenantDataScope(ctx, principal, tenantID, lifecyclesdk.ActionLifecycleSubjectRequestsVerify)
 	if err != nil {
 		return lifecyclemodel.SubjectRequest{}, err
 	}
-	request, err := s.subjectRequest(ctx, workspaceID, requestID, filter)
+	request, err := s.subjectRequest(ctx, tenantID, requestID, filter)
 	if err != nil {
 		return lifecyclemodel.SubjectRequest{}, err
 	}
 	if s.resolver == nil {
 		return lifecyclemodel.SubjectRequest{}, lifecycleUnavailable(fmt.Errorf("subject resolver unavailable"))
 	}
-	resolved, err := s.resolver.ResolveSubject(ctx, workspaceID, request.SubjectType, request.SubjectID)
+	resolved, err := s.resolver.ResolveSubject(ctx, tenantID, request.SubjectType, request.SubjectID)
 	if err != nil {
 		return lifecyclemodel.SubjectRequest{}, err
 	}
@@ -430,20 +430,20 @@ func (s *LifecycleApplicationService) VerifySubjectRequest(ctx context.Context, 
 	return s.transitionSubject(ctx, request, next, principal.UserID, "lifecycle.subject.verified", filter)
 }
 
-func (s *LifecycleApplicationService) PreviewSubjectRequest(ctx context.Context, workspaceID, requestID string, principal lifecycleaccess.Principal) (lifecyclemodel.SubjectRequest, error) {
-	filter, err := lifecycleWorkspaceDataScope(ctx, principal, workspaceID, lifecyclesdk.ActionLifecycleSubjectRequestsPreview)
+func (s *LifecycleApplicationService) PreviewSubjectRequest(ctx context.Context, tenantID, requestID string, principal lifecycleaccess.Principal) (lifecyclemodel.SubjectRequest, error) {
+	filter, err := lifecycleTenantDataScope(ctx, principal, tenantID, lifecyclesdk.ActionLifecycleSubjectRequestsPreview)
 	if err != nil {
 		return lifecyclemodel.SubjectRequest{}, err
 	}
-	// Workspace is established by the authenticated Lifecycle data scope.
-	ctx = requestcontext.WithWorkspaceID(ctx, workspaceID)
-	request, err := s.subjectRequest(ctx, workspaceID, requestID, filter)
+	// Tenant is established by the authenticated Lifecycle data scope.
+	ctx = requestcontext.WithTenantID(ctx, tenantID)
+	request, err := s.subjectRequest(ctx, tenantID, requestID, filter)
 	if err != nil {
 		return lifecyclemodel.SubjectRequest{}, err
 	}
 	preview := map[string]json.RawMessage{}
 	for _, handler := range s.subjectHandlers {
-		payload, handlerErr := handler.PreviewSubject(ctx, workspaceID, request.ResolvedIdentity)
+		payload, handlerErr := handler.PreviewSubject(ctx, tenantID, request.ResolvedIdentity)
 		if handlerErr != nil {
 			return lifecyclemodel.SubjectRequest{}, handlerErr
 		}
@@ -455,12 +455,12 @@ func (s *LifecycleApplicationService) PreviewSubjectRequest(ctx context.Context,
 	return s.transitionSubject(ctx, request, next, principal.UserID, "lifecycle.subject.previewed", filter)
 }
 
-func (s *LifecycleApplicationService) ApproveSubjectRequest(ctx context.Context, workspaceID, requestID string, principal lifecycleaccess.Principal) (lifecyclemodel.SubjectRequest, error) {
-	filter, err := lifecycleWorkspaceDataScope(ctx, principal, workspaceID, lifecyclesdk.ActionLifecycleSubjectRequestsApprove)
+func (s *LifecycleApplicationService) ApproveSubjectRequest(ctx context.Context, tenantID, requestID string, principal lifecycleaccess.Principal) (lifecyclemodel.SubjectRequest, error) {
+	filter, err := lifecycleTenantDataScope(ctx, principal, tenantID, lifecyclesdk.ActionLifecycleSubjectRequestsApprove)
 	if err != nil {
 		return lifecyclemodel.SubjectRequest{}, err
 	}
-	request, err := s.subjectRequest(ctx, workspaceID, requestID, filter)
+	request, err := s.subjectRequest(ctx, tenantID, requestID, filter)
 	if err != nil {
 		return lifecyclemodel.SubjectRequest{}, err
 	}
@@ -469,14 +469,14 @@ func (s *LifecycleApplicationService) ApproveSubjectRequest(ctx context.Context,
 	return s.transitionSubject(ctx, request, next, principal.UserID, "lifecycle.subject.approved", filter)
 }
 
-func (s *LifecycleApplicationService) ExecuteSubjectRequest(ctx context.Context, workspaceID, requestID string, principal lifecycleaccess.Principal) (lifecyclemodel.SubjectRequest, error) {
-	filter, err := lifecycleWorkspaceOrSystemDataScope(ctx, principal, workspaceID, lifecyclesdk.ActionLifecycleSubjectRequestsExecute)
+func (s *LifecycleApplicationService) ExecuteSubjectRequest(ctx context.Context, tenantID, requestID string, principal lifecycleaccess.Principal) (lifecyclemodel.SubjectRequest, error) {
+	filter, err := lifecycleTenantOrSystemDataScope(ctx, principal, tenantID, lifecyclesdk.ActionLifecycleSubjectRequestsExecute)
 	if err != nil {
 		return lifecyclemodel.SubjectRequest{}, err
 	}
-	// Workspace is established by the authenticated Lifecycle data scope.
-	ctx = requestcontext.WithWorkspaceID(ctx, workspaceID)
-	request, err := s.subjectRequest(ctx, workspaceID, requestID, filter)
+	// Tenant is established by the authenticated Lifecycle data scope.
+	ctx = requestcontext.WithTenantID(ctx, tenantID)
+	request, err := s.subjectRequest(ctx, tenantID, requestID, filter)
 	if err != nil {
 		return lifecyclemodel.SubjectRequest{}, err
 	}
@@ -489,14 +489,14 @@ func (s *LifecycleApplicationService) ExecuteSubjectRequest(ctx context.Context,
 		return lifecyclemodel.SubjectRequest{}, err
 	}
 	result := map[string]json.RawMessage{}
-	steps, err := s.subjectRequests.ListSubjectExecutionSteps(ctx, workspaceID, executing.RequestID)
+	steps, err := s.subjectRequests.ListSubjectExecutionSteps(ctx, tenantID, executing.RequestID)
 	completedSteps := make(map[string]json.RawMessage, len(steps))
 	for _, step := range steps {
 		completedSteps[subjectExecutionStepKey(step.Owner, step.Operation)] = append(json.RawMessage(nil), step.Payload...)
 	}
 	var holds []lifecyclemodel.LegalHold
 	if err == nil {
-		holds, err = s.legalHolds.ActiveLegalHolds(ctx, lifecyclemodel.ResourceTarget{WorkspaceID: workspaceID, Owner: "", ResourceType: "data_subject", ResourceID: executing.ResolvedIdentity}, executing.UpdatedAt)
+		holds, err = s.legalHolds.ActiveLegalHolds(ctx, lifecyclemodel.ResourceTarget{TenantID: tenantID, Owner: "", ResourceType: "data_subject", ResourceID: executing.ResolvedIdentity}, executing.UpdatedAt)
 	}
 	if err == nil && executing.Kind == lifecyclemodel.SubjectRequestErase && len(holds) > 0 {
 		err = lifecycleLegalHoldActive(fmt.Errorf("subject erasure blocked by legal hold"))
@@ -516,7 +516,7 @@ func (s *LifecycleApplicationService) ExecuteSubjectRequest(ctx context.Context,
 				continue
 			}
 			var plan json.RawMessage
-			plan, err = planner.PrepareSubjectErasure(ctx, executing.RequestID, workspaceID, executing.ResolvedIdentity)
+			plan, err = planner.PrepareSubjectErasure(ctx, executing.RequestID, tenantID, executing.ResolvedIdentity)
 			if err != nil {
 				break
 			}
@@ -550,7 +550,7 @@ func (s *LifecycleApplicationService) ExecuteSubjectRequest(ctx context.Context,
 		}
 		if err == nil {
 			for index := range values {
-				values[index].WorkspaceID, values[index].ParentRequestID = workspaceID, executing.RequestID
+				values[index].TenantID, values[index].ParentRequestID = tenantID, executing.RequestID
 				if values[index].RequestID == "" {
 					values[index].RequestID, err = entityid.New("subreq")
 					if err != nil {
@@ -581,7 +581,7 @@ func (s *LifecycleApplicationService) ExecuteSubjectRequest(ctx context.Context,
 			if previous, found := completedSteps[subjectExecutionStepKey(owner, operation)]; found {
 				payload = append(json.RawMessage(nil), previous...)
 			} else if executing.Kind == lifecyclemodel.SubjectRequestExport {
-				payload, err = handler.ExportSubjectForRequest(ctx, executing.RequestID, workspaceID, executing.ResolvedIdentity)
+				payload, err = handler.ExportSubjectForRequest(ctx, executing.RequestID, tenantID, executing.ResolvedIdentity)
 			} else {
 				externalHolds, conversionErr := convertValue[[]sdkmodel.LegalHold](holds)
 				if conversionErr != nil {
@@ -589,9 +589,9 @@ func (s *LifecycleApplicationService) ExecuteSubjectRequest(ctx context.Context,
 					break
 				}
 				if planner, prepared := handler.(lifecyclecontract.PreparedSubjectErasureHandler); prepared {
-					payload, err = planner.ErasePreparedSubject(ctx, executing.RequestID, workspaceID, executing.ResolvedIdentity, completedSteps[subjectExecutionStepKey(owner, "erase_plan")], externalHolds)
+					payload, err = planner.ErasePreparedSubject(ctx, executing.RequestID, tenantID, executing.ResolvedIdentity, completedSteps[subjectExecutionStepKey(owner, "erase_plan")], externalHolds)
 				} else {
-					payload, err = handler.EraseSubjectForRequest(ctx, executing.RequestID, workspaceID, executing.ResolvedIdentity, externalHolds)
+					payload, err = handler.EraseSubjectForRequest(ctx, executing.RequestID, tenantID, executing.ResolvedIdentity, externalHolds)
 				}
 			}
 			if err != nil {
@@ -620,7 +620,7 @@ func (s *LifecycleApplicationService) ExecuteSubjectRequest(ctx context.Context,
 		} else {
 			var stored lifecyclecontract.SubjectExportReference
 			stored, err = s.artifacts.PutSubjectExport(ctx, lifecyclecontract.SubjectExportWrite{
-				WorkspaceID: workspaceID, RequestID: completed.RequestID, ResolvedIdentity: completed.ResolvedIdentity,
+				TenantID: tenantID, RequestID: completed.RequestID, ResolvedIdentity: completed.ResolvedIdentity,
 				CreatedBy: completed.RequestedBy, OwnerOrgID: completed.OwnerOrgID, Payload: raw,
 				ExpiresAt: completed.UpdatedAt.Add(24 * time.Hour),
 			})

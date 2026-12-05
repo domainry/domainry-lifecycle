@@ -14,16 +14,16 @@ import (
 
 type subjectContentStoreStub struct{ content map[string][]byte }
 
-func (s *subjectContentStoreStub) Open(_ context.Context, workspaceID, key string) (io.ReadCloser, error) {
-	content, ok := s.content[workspaceID+"\x00"+key]
+func (s *subjectContentStoreStub) Open(_ context.Context, tenantID, key string) (io.ReadCloser, error) {
+	content, ok := s.content[tenantID+"\x00"+key]
 	if !ok {
 		return nil, lifecyclecontract.ErrArtifactContentNotFound
 	}
 	return io.NopCloser(bytes.NewReader(content)), nil
 }
 
-func (s *subjectContentStoreStub) Stat(_ context.Context, workspaceID, key string) (lifecyclecontract.ArtifactContentInfo, error) {
-	content, ok := s.content[workspaceID+"\x00"+key]
+func (s *subjectContentStoreStub) Stat(_ context.Context, tenantID, key string) (lifecyclecontract.ArtifactContentInfo, error) {
+	content, ok := s.content[tenantID+"\x00"+key]
 	if !ok {
 		return lifecyclecontract.ArtifactContentInfo{}, lifecyclecontract.ErrArtifactContentNotFound
 	}
@@ -31,16 +31,16 @@ func (s *subjectContentStoreStub) Stat(_ context.Context, workspaceID, key strin
 	return lifecyclecontract.ArtifactContentInfo{SHA256: hex.EncodeToString(digest[:]), Size: int64(len(content))}, nil
 }
 
-func (s *subjectContentStoreStub) Delete(_ context.Context, workspaceID, key string) error {
-	delete(s.content, workspaceID+"\x00"+key)
+func (s *subjectContentStoreStub) Delete(_ context.Context, tenantID, key string) error {
+	delete(s.content, tenantID+"\x00"+key)
 	return nil
 }
 
 func TestSubjectStoreUsesDeploymentContentStoreForExportAndExactErasure(t *testing.T) {
 	content := []byte("remote artifact bytes")
-	storage := &subjectContentStoreStub{content: map[string][]byte{"workspace-a\x00document.pdf": content}}
+	storage := &subjectContentStoreStub{content: map[string][]byte{"tenant-a\x00document.pdf": content}}
 	store := NewSubjectStore(t.TempDir(), storage)
-	reference := lifecyclecontract.SubjectFileReference{WorkspaceID: "workspace-a", Reference: "/uploads/document.pdf"}
+	reference := lifecyclecontract.SubjectFileReference{TenantID: "tenant-a", Reference: "/uploads/document.pdf"}
 	prepared, err := store.ExportSubjectFile(t.Context(), reference)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestSubjectStoreUsesDeploymentContentStoreForExportAndExactErasure(t *testi
 	if _, err := store.DeleteSubjectFileVersion(t.Context(), reference, prepared); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := storage.Stat(t.Context(), "workspace-a", "document.pdf"); !errors.Is(err, lifecyclecontract.ErrArtifactContentNotFound) {
+	if _, err := storage.Stat(t.Context(), "tenant-a", "document.pdf"); !errors.Is(err, lifecyclecontract.ErrArtifactContentNotFound) {
 		t.Fatalf("content remains: %v", err)
 	}
 	if _, err := store.DeleteSubjectFileVersion(t.Context(), reference, prepared); err != nil {
@@ -61,15 +61,15 @@ func TestSubjectStoreUsesDeploymentContentStoreForExportAndExactErasure(t *testi
 }
 
 func TestSubjectStoreRejectsChangedDeploymentContentDuringErasure(t *testing.T) {
-	storage := &subjectContentStoreStub{content: map[string][]byte{"workspace-a\x00document.pdf": []byte("first")}}
+	storage := &subjectContentStoreStub{content: map[string][]byte{"tenant-a\x00document.pdf": []byte("first")}}
 	store := NewSubjectStore(t.TempDir(), storage)
-	reference := lifecyclecontract.SubjectFileReference{WorkspaceID: "workspace-a", Reference: "/uploads/document.pdf"}
+	reference := lifecyclecontract.SubjectFileReference{TenantID: "tenant-a", Reference: "/uploads/document.pdf"}
 	prepared, err := store.ExportSubjectFile(t.Context(), reference)
 	if err != nil {
 		t.Fatal(err)
 	}
 	prepared.Content = nil
-	storage.content["workspace-a\x00document.pdf"] = []byte("changed")
+	storage.content["tenant-a\x00document.pdf"] = []byte("changed")
 	if _, err := store.DeleteSubjectFileVersion(t.Context(), reference, prepared); err == nil {
 		t.Fatal("changed content was erased using stale evidence")
 	}

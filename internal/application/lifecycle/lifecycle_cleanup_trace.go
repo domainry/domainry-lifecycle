@@ -14,7 +14,7 @@ func startLifecycleCleanupTrace(ctx context.Context, repository lifecyclepersist
 	if !ok {
 		return ctx, nil
 	}
-	work, err := source.LifecycleCleanupTraceWork(ctx, job.WorkspaceID, job.JobID, job.FencingToken)
+	work, err := source.LifecycleCleanupTraceWork(ctx, job.TenantID, job.JobID, job.FencingToken)
 	if err != nil {
 		return ctx, nil
 	}

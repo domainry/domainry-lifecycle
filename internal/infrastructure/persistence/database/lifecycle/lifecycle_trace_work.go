@@ -8,8 +8,8 @@ import (
 	"github.com/domainry/domainry-orm/query"
 )
 
-func (s LifecycleStore) LifecycleCleanupTraceWork(ctx context.Context, workspaceID, jobID string, fencingToken int64) (monitoringmodel.CleanupTraceWork, error) {
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.renderer, "_lifecycle_cleanup_jobs", workspaceID).
+func (s LifecycleStore) LifecycleCleanupTraceWork(ctx context.Context, tenantID, jobID string, fencingToken int64) (monitoringmodel.CleanupTraceWork, error) {
+	statement, args, err := query.NewTenantSelectBuilder(s.renderer, "_lifecycle_cleanup_jobs", tenantID).
 		Columns("trace_context", "runnable_at", "fencing_token").Where(query.Equal("job_id", jobID)).Limit(1).Build()
 	if err != nil {
 		return monitoringmodel.CleanupTraceWork{}, err

@@ -14,7 +14,7 @@ const (
 )
 
 type ResourceTarget struct {
-	WorkspaceID  string `json:"workspace_id"`
+	TenantID     string `json:"tenant_id"`
 	Owner        string `json:"owner,omitempty"`
 	ResourceType string `json:"resource_type,omitempty"`
 	ResourceID   string `json:"resource_id,omitempty"`
@@ -23,7 +23,7 @@ type ResourceTarget struct {
 type LegalHold struct {
 	ID            int64      `json:"id"`
 	HoldID        string     `json:"hold_id"`
-	WorkspaceID   string     `json:"workspace_id"`
+	TenantID      string     `json:"tenant_id"`
 	Owner         string     `json:"owner,omitempty"`
 	ResourceType  string     `json:"resource_type,omitempty"`
 	ResourceID    string     `json:"resource_id,omitempty"`
@@ -63,7 +63,7 @@ const (
 )
 
 type PolicyVersion struct {
-	WorkspaceID    string          `json:"workspace_id"`
+	TenantID       string          `json:"tenant_id"`
 	Policy         RetentionPolicy `json:"policy"`
 	Status         PolicyStatus    `json:"status"`
 	Revision       int64           `json:"revision"`
@@ -89,7 +89,7 @@ const (
 type CleanupJob struct {
 	ID             int64         `json:"id"`
 	JobID          string        `json:"job_id"`
-	WorkspaceID    string        `json:"workspace_id"`
+	TenantID       string        `json:"tenant_id"`
 	OperationID    string        `json:"operation_id,omitempty"`
 	PolicyKey      string        `json:"policy_key"`
 	PolicyVersion  string        `json:"policy_version"`
@@ -158,7 +158,7 @@ type SubjectRequest struct {
 	ID                int64                   `json:"id"`
 	RequestID         string                  `json:"request_id"`
 	IdempotencyKey    string                  `json:"-"`
-	WorkspaceID       string                  `json:"workspace_id"`
+	TenantID          string                  `json:"tenant_id"`
 	RequestType       SubjectRequestType      `json:"request_type"`
 	Kind              SubjectRequestKind      `json:"kind"`
 	Status            SubjectRequestStatus    `json:"status"`
@@ -184,7 +184,7 @@ type SubjectRequest struct {
 }
 
 type AccountErasureApproval struct {
-	WorkspaceID string `json:"workspace_id"`
+	TenantID    string `json:"tenant_id"`
 	RequestID   string `json:"request_id"`
 	SubjectID   string `json:"subject_id"`
 	RequestedBy string `json:"requested_by"`
@@ -206,7 +206,7 @@ type ExternalErasure struct {
 	ID              int64     `json:"id"`
 	RequestID       string    `json:"request_id"`
 	ParentRequestID string    `json:"parent_request_id"`
-	WorkspaceID     string    `json:"workspace_id"`
+	TenantID        string    `json:"tenant_id"`
 	ConnectorKey    string    `json:"connector_key"`
 	ProviderRef     string    `json:"provider_ref"`
 	Status          string    `json:"status"`
@@ -216,7 +216,7 @@ type ExternalErasure struct {
 
 type DeletionRegistration struct {
 	RequestID        string    `json:"request_id"`
-	WorkspaceID      string    `json:"workspace_id"`
+	TenantID         string    `json:"tenant_id"`
 	ResolvedIdentity string    `json:"resolved_identity"`
 	BackupPending    bool      `json:"backup_pending"`
 	Evidence         string    `json:"evidence"`
@@ -226,7 +226,7 @@ type DeletionRegistration struct {
 // SubjectExecutionStep is Lifecycle-owned recovery evidence for one
 // idempotent owner side effect within a subject request.
 type SubjectExecutionStep struct {
-	WorkspaceID string          `json:"workspace_id"`
+	TenantID    string          `json:"tenant_id"`
 	RequestID   string          `json:"request_id"`
 	Owner       string          `json:"owner"`
 	Operation   string          `json:"operation"`
@@ -237,7 +237,7 @@ type SubjectExecutionStep struct {
 type ArchiveEntry struct {
 	ID            int64           `json:"id"`
 	ArtifactID    string          `json:"artifact_id"`
-	WorkspaceID   string          `json:"workspace_id"`
+	TenantID      string          `json:"tenant_id"`
 	Owner         string          `json:"owner"`
 	SourceTable   string          `json:"source_table"`
 	ResourceID    string          `json:"resource_id"`
@@ -304,15 +304,15 @@ type RetentionPolicy struct {
 	MinimumRetention        time.Duration            `json:"minimum_retention"`
 	StatusRetention         map[string]time.Duration `json:"status_retention,omitempty"`
 	ReplayWindow            time.Duration            `json:"replay_window,omitempty"`
-	WorkspaceMayExtend      bool                     `json:"workspace_may_extend"`
-	WorkspaceMayReduce      bool                     `json:"workspace_may_reduce"`
+	TenantMayExtend         bool                     `json:"tenant_may_extend"`
+	TenantMayReduce         bool                     `json:"tenant_may_reduce"`
 	LegalHoldEligible       bool                     `json:"legal_hold_eligible"`
 	BackupBehavior          BackupBehavior           `json:"backup_behavior"`
 	EraseBehavior           EraseBehavior            `json:"erase_behavior"`
 	RequiredReferenceChecks []string                 `json:"required_reference_checks,omitempty"`
 }
 
-type WorkspaceRetentionOverride struct {
-	WorkspaceID string        `json:"workspace_id"`
-	Retention   time.Duration `json:"retention"`
+type TenantRetentionOverride struct {
+	TenantID  string        `json:"tenant_id"`
+	Retention time.Duration `json:"retention"`
 }

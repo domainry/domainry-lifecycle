@@ -13,7 +13,7 @@ func TestRetentionPolicyAndPublicationGovernance(t *testing.T) {
 	base := lifecyclemodel.RetentionPolicy{
 		Key: "record.default", Version: "1", Owner: "record", Class: lifecyclemodel.RetentionClassProduct,
 		DefaultRetention: 365 * 24 * time.Hour, MinimumRetention: 30 * 24 * time.Hour,
-		WorkspaceMayExtend: true, LegalHoldEligible: true,
+		TenantMayExtend: true, LegalHoldEligible: true,
 		BackupBehavior: lifecyclemodel.BackupBehaviorDelayedErase, EraseBehavior: lifecyclemodel.EraseBehaviorAnonymize,
 	}
 	previous := lifecyclemodel.PolicyVersion{Policy: base, Status: lifecyclemodel.PolicyStatusPublished, Revision: 1, PublishedBy: "admin", PublishedAt: now}
@@ -34,25 +34,25 @@ func TestRetentionPolicyAndPublicationGovernance(t *testing.T) {
 	}
 }
 
-func TestEligibilityAndLegalHoldStayWorkspaceScoped(t *testing.T) {
+func TestEligibilityAndLegalHoldStayTenantScoped(t *testing.T) {
 	now := time.Date(2026, 7, 19, 12, 0, 0, 0, time.UTC)
-	target := lifecyclemodel.ResourceTarget{WorkspaceID: "workspace-a", Owner: "record", ResourceType: "customer", ResourceID: "customer-1"}
+	target := lifecyclemodel.ResourceTarget{TenantID: "tenant-a", Owner: "record", ResourceType: "customer", ResourceID: "customer-1"}
 	holdID := "hold_00000000000000000000000000000001"
-	hold := lifecyclemodel.LegalHold{HoldID: holdID, WorkspaceID: "workspace-a", Owner: "record", ResourceType: "customer", ResourceID: "customer-1", Reason: "litigation", Authority: "legal", StartsAt: now.Add(-time.Hour), ReviewAt: now.Add(time.Hour), AuditEvidence: "evidence-1"}
+	hold := lifecyclemodel.LegalHold{HoldID: holdID, TenantID: "tenant-a", Owner: "record", ResourceType: "customer", ResourceID: "customer-1", Reason: "litigation", Authority: "legal", StartsAt: now.Add(-time.Hour), ReviewAt: now.Add(time.Hour), AuditEvidence: "evidence-1"}
 	decision, err := EvaluateEligibility(lifecyclemodel.EligibilityInput{Operation: lifecyclemodel.OperationPurge, Target: target, OwnerEligible: true, LegalHolds: []lifecyclemodel.LegalHold{hold}, Now: now})
 	if err != nil || decision.Eligible || len(decision.Blockers) != 1 || decision.Blockers[0] != "legal_hold:"+holdID {
 		t.Fatalf("decision=%#v err=%v", decision, err)
 	}
-	target.WorkspaceID = "workspace-b"
+	target.TenantID = "tenant-b"
 	decision, err = EvaluateEligibility(lifecyclemodel.EligibilityInput{Operation: lifecyclemodel.OperationPurge, Target: target, OwnerEligible: true, LegalHolds: []lifecyclemodel.LegalHold{hold}, Now: now})
 	if err != nil || !decision.Eligible {
-		t.Fatalf("legal hold crossed workspace: decision=%#v err=%v", decision, err)
+		t.Fatalf("legal hold crossed tenant: decision=%#v err=%v", decision, err)
 	}
 }
 
 func TestSubjectTransitionRequiresIndependentApprovalAndExecutionEvidence(t *testing.T) {
 	now := time.Date(2026, 7, 19, 12, 0, 0, 0, time.UTC)
-	current := lifecyclemodel.SubjectRequest{RequestID: "subreq_00000000000000000000000000000001", WorkspaceID: "workspace-a", Kind: lifecyclemodel.SubjectRequestExport, Status: lifecyclemodel.SubjectRequestPendingVerification, RequestedBy: "requester", UpdatedAt: now}
+	current := lifecyclemodel.SubjectRequest{RequestID: "subreq_00000000000000000000000000000001", TenantID: "tenant-a", Kind: lifecyclemodel.SubjectRequestExport, Status: lifecyclemodel.SubjectRequestPendingVerification, RequestedBy: "requester", UpdatedAt: now}
 	verified := current
 	verified.Status, verified.ResolvedIdentity, verified.VerifiedBy, verified.SecondFactorRef, verified.UpdatedAt = lifecyclemodel.SubjectRequestVerified, "identity-1", "verifier", "mfa-1", now.Add(time.Minute)
 	if err := TransitionSubjectRequest(current, verified); err != nil {
@@ -75,7 +75,7 @@ func TestSubjectTransitionRequiresIndependentApprovalAndExecutionEvidence(t *tes
 }
 
 func TestDefaultPolicyCatalogIsComplete(t *testing.T) {
-	catalog := DefaultPolicyCatalog("workspace-a", "admin", time.Now().UTC())
+	catalog := DefaultPolicyCatalog("tenant-a", "admin", time.Now().UTC())
 	if len(catalog) != 25 {
 		t.Fatalf("catalog entries=%d", len(catalog))
 	}

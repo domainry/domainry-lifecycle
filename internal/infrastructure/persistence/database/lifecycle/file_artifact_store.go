@@ -72,11 +72,11 @@ func (s *FileArtifactStore) RegisterUpload(ctx context.Context, value lifecyclec
 	if s == nil || s.artifacts == nil {
 		return fmt.Errorf("upload Artifact store unavailable")
 	}
-	workspace, err := lifecycleaccess.NewWorkspaceID(value.WorkspaceID)
+	tenant, err := lifecycleaccess.NewTenantID(value.TenantID)
 	if err != nil {
 		return err
 	}
-	value.WorkspaceID = workspace.String()
+	value.TenantID = tenant.String()
 	value.ArtifactID, value.ObjectKey, value.FieldKey, value.Filename = strings.TrimSpace(value.ArtifactID), strings.TrimSpace(value.ObjectKey), strings.TrimSpace(value.FieldKey), strings.TrimSpace(value.Filename)
 	value.ContentType, value.SHA256 = strings.TrimSpace(value.ContentType), strings.ToLower(strings.TrimSpace(value.SHA256))
 	if value.ArtifactID == "" {
@@ -91,7 +91,7 @@ func (s *FileArtifactStore) RegisterUpload(ctx context.Context, value lifecyclec
 	if value.Filename == "" || filepath.Base(value.Filename) != value.Filename || value.SHA256 == "" || value.Size < 0 || value.CreatedAt.IsZero() {
 		return fmt.Errorf("upload artifact evidence is incomplete")
 	}
-	if existing, found, lookupErr := s.artifacts.ByID(lifecycleArtifactContext(ctx), value.WorkspaceID, value.ArtifactID); lookupErr != nil {
+	if existing, found, lookupErr := s.artifacts.ByID(lifecycleArtifactContext(ctx), value.TenantID, value.ArtifactID); lookupErr != nil {
 		return lookupErr
 	} else if found {
 		registered, decodeErr := uploadArtifactFromShared(existing)
@@ -100,7 +100,7 @@ func (s *FileArtifactStore) RegisterUpload(ctx context.Context, value lifecyclec
 		}
 		return errUploadArtifactIdentityConflict
 	}
-	byFilename, err := s.artifacts.List(lifecycleArtifactContext(ctx), value.WorkspaceID, sharedartifact.Query{Owner: sharedartifact.OwnerUploads, Kind: "file", Filename: value.Filename, Limit: 1})
+	byFilename, err := s.artifacts.List(lifecycleArtifactContext(ctx), value.TenantID, sharedartifact.Query{Owner: sharedartifact.OwnerUploads, Kind: "file", Filename: value.Filename, Limit: 1})
 	if err != nil {
 		return err
 	}
@@ -117,7 +117,7 @@ func (s *FileArtifactStore) RegisterUpload(ctx context.Context, value lifecyclec
 	}
 	createdAt := value.CreatedAt.UTC()
 	artifact := sharedartifact.Artifact{
-		ArtifactID: value.ArtifactID, WorkspaceID: value.WorkspaceID, Owner: sharedartifact.OwnerUploads, Kind: "file", IdempotencyKey: value.ArtifactID,
+		ArtifactID: value.ArtifactID, TenantID: value.TenantID, Owner: sharedartifact.OwnerUploads, Kind: "file", IdempotencyKey: value.ArtifactID,
 		CreatedBy: "runtime_upload", Filename: value.Filename, MediaType: mediaType, ContentSHA256: value.SHA256, SizeBytes: value.Size,
 		StorageReference: value.Filename, Status: sharedartifact.StatusPending, ExpiresAt: createdAt.Add(uploadArtifactGracePeriod),
 		ScanStatus: sharedartifact.ScanPending, Metadata: metadata, CreatedAt: createdAt, UpdatedAt: createdAt,
@@ -134,19 +134,19 @@ func sameUploadArtifactIdentity(left, right lifecyclecontract.UploadArtifact) bo
 	if leftType == "application/octet-stream" && rightType == "" {
 		rightType = leftType
 	}
-	return left.ArtifactID == right.ArtifactID && left.WorkspaceID == right.WorkspaceID && left.ObjectKey == right.ObjectKey && left.FieldKey == right.FieldKey && left.Filename == right.Filename &&
+	return left.ArtifactID == right.ArtifactID && left.TenantID == right.TenantID && left.ObjectKey == right.ObjectKey && left.FieldKey == right.FieldKey && left.Filename == right.Filename &&
 		strings.EqualFold(leftType, rightType) && strings.EqualFold(strings.TrimSpace(left.SHA256), strings.TrimSpace(right.SHA256)) && left.Size == right.Size
 }
 
-func (s *FileArtifactStore) FindFileScan(ctx context.Context, workspaceID, fileID string) (lifecyclecontract.FileScanEvidence, error) {
+func (s *FileArtifactStore) FindFileScan(ctx context.Context, tenantID, fileID string) (lifecyclecontract.FileScanEvidence, error) {
 	if s == nil || s.artifacts == nil {
 		return lifecyclecontract.FileScanEvidence{}, fmt.Errorf("upload Artifact store unavailable")
 	}
-	workspace, err := lifecycleaccess.NewWorkspaceID(workspaceID)
+	tenant, err := lifecycleaccess.NewTenantID(tenantID)
 	if err != nil {
 		return lifecyclecontract.FileScanEvidence{}, err
 	}
-	artifact, found, err := s.artifacts.ByID(lifecycleArtifactContext(ctx), workspace.String(), strings.TrimSpace(fileID))
+	artifact, found, err := s.artifacts.ByID(lifecycleArtifactContext(ctx), tenant.String(), strings.TrimSpace(fileID))
 	if err != nil {
 		return lifecyclecontract.FileScanEvidence{}, err
 	}
@@ -192,7 +192,7 @@ func (s *FileArtifactStore) RecordFileScan(ctx context.Context, evidence lifecyc
 	if strings.TrimSpace(evidence.Provider) == "" || strings.TrimSpace(evidence.EvidenceRef) == "" || evidence.ScannedAt.IsZero() {
 		return fmt.Errorf("file scan evidence is incomplete")
 	}
-	currentEvidence, err := s.FindFileScan(ctx, evidence.WorkspaceID, evidence.ArtifactID)
+	currentEvidence, err := s.FindFileScan(ctx, evidence.TenantID, evidence.ArtifactID)
 	if err != nil {
 		return err
 	}
@@ -205,7 +205,7 @@ func (s *FileArtifactStore) RecordFileScan(ctx context.Context, evidence lifecyc
 		}
 		return fmt.Errorf("file scan already has terminal evidence")
 	}
-	artifact, found, err := s.artifacts.ByID(lifecycleArtifactContext(ctx), currentEvidence.WorkspaceID, currentEvidence.ArtifactID)
+	artifact, found, err := s.artifacts.ByID(lifecycleArtifactContext(ctx), currentEvidence.TenantID, currentEvidence.ArtifactID)
 	if err != nil {
 		return err
 	}
@@ -226,7 +226,7 @@ func (s *FileArtifactStore) RecordFileScan(ctx context.Context, evidence lifecyc
 		nextStatus = sharedartifact.StatusRejected
 	}
 	changed, err := s.artifacts.Update(lifecycleArtifactContext(ctx), sharedartifact.Mutation{
-		WorkspaceID: artifact.WorkspaceID, ArtifactID: artifact.ArtifactID, Owner: artifact.Owner, Kind: artifact.Kind,
+		TenantID: artifact.TenantID, ArtifactID: artifact.ArtifactID, Owner: artifact.Owner, Kind: artifact.Kind,
 		ExpectedStatus: artifact.Status, ExpectedScanStatus: sharedartifact.ScanPending, Status: nextStatus, ScanStatus: nextScan,
 		ExpiresAt: artifact.ExpiresAt, Metadata: raw, UpdatedAt: evidence.ScannedAt.UTC(),
 	})
@@ -234,7 +234,7 @@ func (s *FileArtifactStore) RecordFileScan(ctx context.Context, evidence lifecyc
 		return err
 	}
 	if !changed {
-		latest, findErr := s.FindFileScan(ctx, evidence.WorkspaceID, evidence.ArtifactID)
+		latest, findErr := s.FindFileScan(ctx, evidence.TenantID, evidence.ArtifactID)
 		if findErr == nil && latest.Status == evidence.Status && latest.Provider == strings.TrimSpace(evidence.Provider) && latest.EvidenceRef == strings.TrimSpace(evidence.EvidenceRef) {
 			return nil
 		}
@@ -286,7 +286,7 @@ func (s *FileArtifactStore) ReconcileUploadArtifacts(ctx context.Context, scope 
 			}
 			continue
 		}
-		referenced, err := s.artifactReferenced(ctx, artifact.WorkspaceID, metadata.ObjectKey, metadata.FieldKey, artifact.Filename)
+		referenced, err := s.artifactReferenced(ctx, artifact.TenantID, metadata.ObjectKey, metadata.FieldKey, artifact.Filename)
 		if err != nil {
 			return result, err
 		}
@@ -329,7 +329,7 @@ func (s *FileArtifactStore) deleteTerminalUploadArtifact(ctx context.Context, ar
 	if artifact.Status != sharedartifact.StatusExpired && artifact.Status != sharedartifact.StatusRejected {
 		return false, fmt.Errorf("upload Artifact must be terminal before content deletion")
 	}
-	if err := s.content.Delete(ctx, artifact.WorkspaceID, artifact.StorageReference); err != nil && !errors.Is(err, lifecyclecontract.ErrArtifactContentNotFound) {
+	if err := s.content.Delete(ctx, artifact.TenantID, artifact.StorageReference); err != nil && !errors.Is(err, lifecyclecontract.ErrArtifactContentNotFound) {
 		return false, err
 	}
 	metadata.ReferenceState = "deleted"
@@ -338,14 +338,14 @@ func (s *FileArtifactStore) deleteTerminalUploadArtifact(ctx context.Context, ar
 		return false, err
 	}
 	changed, err := s.artifacts.Update(lifecycleArtifactContext(ctx), sharedartifact.Mutation{
-		WorkspaceID: artifact.WorkspaceID, ArtifactID: artifact.ArtifactID, Owner: artifact.Owner, Kind: artifact.Kind,
+		TenantID: artifact.TenantID, ArtifactID: artifact.ArtifactID, Owner: artifact.Owner, Kind: artifact.Kind,
 		ExpectedStatus: artifact.Status, ExpectedScanStatus: artifact.ScanStatus,
 		Status: sharedartifact.StatusDeleted, ScanStatus: artifact.ScanStatus, Metadata: raw, UpdatedAt: now.UTC(),
 	})
 	if err != nil || changed {
 		return changed, err
 	}
-	current, found, err := s.artifacts.ByID(lifecycleArtifactContext(ctx), artifact.WorkspaceID, artifact.ArtifactID)
+	current, found, err := s.artifacts.ByID(lifecycleArtifactContext(ctx), artifact.TenantID, artifact.ArtifactID)
 	if err != nil {
 		return false, err
 	}
@@ -355,11 +355,11 @@ func (s *FileArtifactStore) deleteTerminalUploadArtifact(ctx context.Context, ar
 	return false, fmt.Errorf("upload Artifact state changed while deleting terminal content")
 }
 
-func (s *FileArtifactStore) artifactReferenced(ctx context.Context, workspaceID, objectKey, fieldKey, filename string) (bool, error) {
+func (s *FileArtifactStore) artifactReferenced(ctx context.Context, tenantID, objectKey, fieldKey, filename string) (bool, error) {
 	if s.references == nil {
 		return false, nil
 	}
-	return s.references.UploadArtifactReferenced(ctx, workspaceID, objectKey, fieldKey, filename)
+	return s.references.UploadArtifactReferenced(ctx, tenantID, objectKey, fieldKey, filename)
 }
 
 func (s *FileArtifactStore) updateArtifact(ctx context.Context, artifact sharedartifact.Artifact, status sharedartifact.Status, expiresAt time.Time, metadata uploadArtifactMetadata, now time.Time) error {
@@ -368,7 +368,7 @@ func (s *FileArtifactStore) updateArtifact(ctx context.Context, artifact shareda
 		return err
 	}
 	changed, err := s.artifacts.Update(lifecycleArtifactContext(ctx), sharedartifact.Mutation{
-		WorkspaceID: artifact.WorkspaceID, ArtifactID: artifact.ArtifactID, Owner: artifact.Owner, Kind: artifact.Kind,
+		TenantID: artifact.TenantID, ArtifactID: artifact.ArtifactID, Owner: artifact.Owner, Kind: artifact.Kind,
 		ExpectedStatus: artifact.Status, ExpectedScanStatus: artifact.ScanStatus, Status: status, ScanStatus: artifact.ScanStatus,
 		ExpiresAt: expiresAt, Metadata: raw, UpdatedAt: now.UTC(),
 	})
@@ -390,7 +390,7 @@ func uploadArtifactFromShared(value sharedartifact.Artifact) (lifecyclecontract.
 		return lifecyclecontract.UploadArtifact{}, err
 	}
 	return lifecyclecontract.UploadArtifact{
-		ID: value.ID, ArtifactID: value.ArtifactID, WorkspaceID: value.WorkspaceID, ObjectKey: metadata.ObjectKey, FieldKey: metadata.FieldKey,
+		ID: value.ID, ArtifactID: value.ArtifactID, TenantID: value.TenantID, ObjectKey: metadata.ObjectKey, FieldKey: metadata.FieldKey,
 		Filename: value.Filename, ContentType: value.MediaType, SHA256: value.ContentSHA256, Size: value.SizeBytes, CreatedAt: value.CreatedAt,
 	}, nil
 }
@@ -409,7 +409,7 @@ func fileScanEvidenceFromShared(value sharedartifact.Artifact) (lifecyclecontrac
 		scannedAt = time.UnixMilli(metadata.ScannedAt).UTC()
 	}
 	return lifecyclecontract.FileScanEvidence{
-		ArtifactID: upload.ArtifactID, WorkspaceID: upload.WorkspaceID, Filename: upload.Filename, ContentType: upload.ContentType,
+		ArtifactID: upload.ArtifactID, TenantID: upload.TenantID, Filename: upload.Filename, ContentType: upload.ContentType,
 		ObjectKey: upload.ObjectKey, FieldKey: upload.FieldKey, SHA256: upload.SHA256, Size: upload.Size,
 		Status: lifecycleScanStatus(value.ScanStatus), Provider: metadata.ScanProvider, EvidenceRef: metadata.ScanEvidenceRef, ScannedAt: scannedAt,
 	}, nil

@@ -16,7 +16,7 @@ func (s *SubjectStore) DeleteSubjectFileVersion(ctx context.Context, reference l
 	if err := ctx.Err(); err != nil {
 		return lifecyclecontract.SubjectFileEvidence{}, err
 	}
-	workspaceID, filename, err := subjectFileIdentity(reference)
+	tenantID, filename, err := subjectFileIdentity(reference)
 	if err != nil {
 		return lifecyclecontract.SubjectFileEvidence{}, err
 	}
@@ -25,7 +25,7 @@ func (s *SubjectStore) DeleteSubjectFileVersion(ctx context.Context, reference l
 		return lifecyclecontract.SubjectFileEvidence{}, fmt.Errorf("subject file erasure requires exact prepared evidence")
 	}
 	if s.content != nil {
-		current, err := s.content.Stat(ctx, workspaceID, filename)
+		current, err := s.content.Stat(ctx, tenantID, filename)
 		if errors.Is(err, lifecyclecontract.ErrArtifactContentNotFound) {
 			return expected, nil
 		}
@@ -35,7 +35,7 @@ func (s *SubjectStore) DeleteSubjectFileVersion(ctx context.Context, reference l
 		if !strings.EqualFold(strings.TrimSpace(current.SHA256), strings.TrimSpace(expected.SHA256)) || current.Size != expected.Size {
 			return lifecyclecontract.SubjectFileEvidence{}, fmt.Errorf("subject file version changed after erasure planning")
 		}
-		if err := s.content.Delete(ctx, workspaceID, filename); err != nil && !errors.Is(err, lifecyclecontract.ErrArtifactContentNotFound) {
+		if err := s.content.Delete(ctx, tenantID, filename); err != nil && !errors.Is(err, lifecyclecontract.ErrArtifactContentNotFound) {
 			return lifecyclecontract.SubjectFileEvidence{}, err
 		}
 		return expected, nil
@@ -45,7 +45,7 @@ func (s *SubjectStore) DeleteSubjectFileVersion(ctx context.Context, reference l
 		return lifecyclecontract.SubjectFileEvidence{}, err
 	}
 	// Uploads are immutable after publication. Reject filesystem aliases so a
-	// pointer in one workspace cannot identify another workspace's physical file.
+	// pointer in one tenant cannot identify another tenant's physical file.
 	for _, candidate := range []string{filepath.Dir(path), path} {
 		info, statErr := os.Lstat(candidate)
 		if os.IsNotExist(statErr) {

@@ -19,7 +19,7 @@ func (s LifecycleStore) SaveAccountErasureApproval(ctx context.Context, approval
 	if modulehost.ExecutorFromContext(ctx, nil) == nil {
 		return fmt.Errorf("account erasure requires host Action transaction")
 	}
-	request, found, err := s.GetAccountErasureRequest(ctx, approval.WorkspaceID, approval.RequestID)
+	request, found, err := s.GetAccountErasureRequest(ctx, approval.TenantID, approval.RequestID)
 	if err != nil {
 		return err
 	}
@@ -28,7 +28,7 @@ func (s LifecycleStore) SaveAccountErasureApproval(ctx context.Context, approval
 	}
 	request.RequestType = model.SubjectRequestTypeAccountErasure
 	request.AccountErasure = &model.AccountErasureApproval{
-		WorkspaceID: approval.WorkspaceID, RequestID: approval.RequestID, SubjectID: approval.SubjectID,
+		TenantID: approval.TenantID, RequestID: approval.RequestID, SubjectID: approval.SubjectID,
 		RequestedBy: approval.RequestedBy, ApprovedBy: approval.ApprovedBy, OwnerOrgID: approval.OwnerOrgID,
 		ActionKey: approval.ActionKey, ApprovalID: approval.ApprovalID, BindingKey: approval.BindingKey,
 		ObjectKey: approval.ObjectKey, ProfileID: approval.ProfileID,
@@ -36,8 +36,8 @@ func (s LifecycleStore) SaveAccountErasureApproval(ctx context.Context, approval
 	return s.SaveSubjectRequest(ctx, request)
 }
 
-func (s LifecycleStore) GetAccountErasureRequest(ctx context.Context, workspace, idempotencyKey string) (model.SubjectRequest, bool, error) {
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.renderer, subjectRequestsTable, workspace).
+func (s LifecycleStore) GetAccountErasureRequest(ctx context.Context, tenant, idempotencyKey string) (model.SubjectRequest, bool, error) {
+	statement, args, err := query.NewTenantSelectBuilder(s.renderer, subjectRequestsTable, tenant).
 		Columns("id", "request_id", "idempotency_key", "payload_json").
 		Where(query.And(query.Equal("request_type", model.SubjectRequestTypeAccountErasure), query.Equal("idempotency_key", idempotencyKey))).Build()
 	if err != nil {
@@ -59,8 +59,8 @@ func (s LifecycleStore) GetAccountErasureRequest(ctx context.Context, workspace,
 	return request, true, nil
 }
 
-func (s LifecycleStore) GetAccountErasureApproval(ctx context.Context, workspace, request string) (contract.AccountErasureApproval, bool, error) {
-	value, found, err := s.GetAccountErasureRequest(ctx, workspace, request)
+func (s LifecycleStore) GetAccountErasureApproval(ctx context.Context, tenant, request string) (contract.AccountErasureApproval, bool, error) {
+	value, found, err := s.GetAccountErasureRequest(ctx, tenant, request)
 	if err != nil {
 		return contract.AccountErasureApproval{}, false, err
 	}
@@ -69,12 +69,12 @@ func (s LifecycleStore) GetAccountErasureApproval(ctx context.Context, workspace
 	}
 	stored := value.AccountErasure
 	approval := contract.AccountErasureApproval{
-		WorkspaceID: stored.WorkspaceID, RequestID: stored.RequestID, SubjectID: stored.SubjectID,
+		TenantID: stored.TenantID, RequestID: stored.RequestID, SubjectID: stored.SubjectID,
 		RequestedBy: stored.RequestedBy, ApprovedBy: stored.ApprovedBy, OwnerOrgID: stored.OwnerOrgID,
 		ActionKey: stored.ActionKey, ApprovalID: stored.ApprovalID, BindingKey: stored.BindingKey,
 		ObjectKey: stored.ObjectKey, ProfileID: stored.ProfileID,
 	}
-	if approval.WorkspaceID != workspace || approval.RequestID != request {
+	if approval.TenantID != tenant || approval.RequestID != request {
 		return approval, false, fmt.Errorf("account erasure approval scope mismatch")
 	}
 	return approval, true, nil

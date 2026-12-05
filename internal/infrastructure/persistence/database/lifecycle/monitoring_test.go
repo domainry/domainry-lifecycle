@@ -11,12 +11,12 @@ func TestLifecycleMonitoringSnapshotUsesDurableCleanupAndLegalHoldFacts(t *testi
 	repository, _ := newPersistenceTestStore(t)
 	now := time.Date(2026, time.November, 30, 10, 0, 0, 0, time.UTC)
 	jobs := []lifecyclemodel.CleanupJob{
-		{JobID: "pending", WorkspaceID: "workspace-a", PolicyKey: "records", PolicyVersion: "1", Status: lifecyclemodel.CleanupStatusPending, CreatedAt: now.Add(-12 * time.Minute), UpdatedAt: now.Add(-12 * time.Minute)},
-		{JobID: "paused", WorkspaceID: "workspace-a", PolicyKey: "records", PolicyVersion: "1", Status: lifecyclemodel.CleanupStatusPaused, CreatedAt: now.Add(-8 * time.Minute), UpdatedAt: now.Add(-8 * time.Minute)},
-		{JobID: "expired", WorkspaceID: "workspace-a", PolicyKey: "records", PolicyVersion: "1", Status: lifecyclemodel.CleanupStatusRunning, LeaseOwner: "worker-a", LeaseExpiresAt: now.Add(-time.Minute), CreatedAt: now.Add(-4 * time.Minute), UpdatedAt: now.Add(-time.Minute)},
-		{JobID: "live", WorkspaceID: "workspace-a", PolicyKey: "records", PolicyVersion: "1", Status: lifecyclemodel.CleanupStatusRunning, LeaseOwner: "worker-a", LeaseExpiresAt: now.Add(time.Minute), CreatedAt: now.Add(-3 * time.Minute), UpdatedAt: now.Add(-time.Minute)},
-		{JobID: "failed", WorkspaceID: "workspace-a", PolicyKey: "records", PolicyVersion: "1", Status: lifecyclemodel.CleanupStatusFailed, CreatedAt: now.Add(-2 * time.Minute), UpdatedAt: now.Add(-time.Minute)},
-		{JobID: "succeeded", WorkspaceID: "workspace-a", PolicyKey: "records", PolicyVersion: "1", Status: lifecyclemodel.CleanupStatusSucceeded, CreatedAt: now.Add(-time.Minute), UpdatedAt: now.Add(-30 * time.Second)},
+		{JobID: "pending", TenantID: "tenant-a", PolicyKey: "records", PolicyVersion: "1", Status: lifecyclemodel.CleanupStatusPending, CreatedAt: now.Add(-12 * time.Minute), UpdatedAt: now.Add(-12 * time.Minute)},
+		{JobID: "paused", TenantID: "tenant-a", PolicyKey: "records", PolicyVersion: "1", Status: lifecyclemodel.CleanupStatusPaused, CreatedAt: now.Add(-8 * time.Minute), UpdatedAt: now.Add(-8 * time.Minute)},
+		{JobID: "expired", TenantID: "tenant-a", PolicyKey: "records", PolicyVersion: "1", Status: lifecyclemodel.CleanupStatusRunning, LeaseOwner: "worker-a", LeaseExpiresAt: now.Add(-time.Minute), CreatedAt: now.Add(-4 * time.Minute), UpdatedAt: now.Add(-time.Minute)},
+		{JobID: "live", TenantID: "tenant-a", PolicyKey: "records", PolicyVersion: "1", Status: lifecyclemodel.CleanupStatusRunning, LeaseOwner: "worker-a", LeaseExpiresAt: now.Add(time.Minute), CreatedAt: now.Add(-3 * time.Minute), UpdatedAt: now.Add(-time.Minute)},
+		{JobID: "failed", TenantID: "tenant-a", PolicyKey: "records", PolicyVersion: "1", Status: lifecyclemodel.CleanupStatusFailed, CreatedAt: now.Add(-2 * time.Minute), UpdatedAt: now.Add(-time.Minute)},
+		{JobID: "succeeded", TenantID: "tenant-a", PolicyKey: "records", PolicyVersion: "1", Status: lifecyclemodel.CleanupStatusSucceeded, CreatedAt: now.Add(-time.Minute), UpdatedAt: now.Add(-30 * time.Second)},
 	}
 	for _, job := range jobs {
 		if err := repository.SaveCleanupJob(t.Context(), job); err != nil {
@@ -25,8 +25,8 @@ func TestLifecycleMonitoringSnapshotUsesDurableCleanupAndLegalHoldFacts(t *testi
 	}
 	ended := now.Add(-time.Minute)
 	for _, hold := range []lifecyclemodel.LegalHold{
-		{HoldID: "active", WorkspaceID: "workspace-a", Owner: "record", ResourceType: "customer", ResourceID: "customer-1", StartsAt: now.Add(-time.Hour), ReviewAt: now.Add(time.Hour)},
-		{HoldID: "ended", WorkspaceID: "workspace-a", Owner: "record", ResourceType: "customer", ResourceID: "customer-2", StartsAt: now.Add(-time.Hour), EndsAt: &ended, ReviewAt: now},
+		{HoldID: "active", TenantID: "tenant-a", Owner: "record", ResourceType: "customer", ResourceID: "customer-1", StartsAt: now.Add(-time.Hour), ReviewAt: now.Add(time.Hour)},
+		{HoldID: "ended", TenantID: "tenant-a", Owner: "record", ResourceType: "customer", ResourceID: "customer-2", StartsAt: now.Add(-time.Hour), EndsAt: &ended, ReviewAt: now},
 	} {
 		if err := repository.SaveLegalHold(t.Context(), hold); err != nil {
 			t.Fatal(err)

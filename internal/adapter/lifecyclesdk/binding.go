@@ -241,12 +241,12 @@ func (b governanceBinding) CreateLegalHold(ctx context.Context, value sdkmodel.L
 	result, err := b.service.CreateLegalHold(ctx, input, principal)
 	return convertResult[sdkmodel.LegalHold](result, err)
 }
-func (b governanceBinding) EndLegalHold(ctx context.Context, workspaceID, holdID, authority, evidence string, endedAt time.Time, principal access.Principal) (sdkmodel.LegalHold, error) {
-	result, err := b.service.EndLegalHold(ctx, workspaceID, holdID, authority, evidence, endedAt, principal)
+func (b governanceBinding) EndLegalHold(ctx context.Context, tenantID, holdID, authority, evidence string, endedAt time.Time, principal access.Principal) (sdkmodel.LegalHold, error) {
+	result, err := b.service.EndLegalHold(ctx, tenantID, holdID, authority, evidence, endedAt, principal)
 	return convertResult[sdkmodel.LegalHold](result, err)
 }
-func (b governanceBinding) PreviewCleanup(ctx context.Context, workspaceID, policyKey string, principal access.Principal, now time.Time) (contract.CleanupPreview, error) {
-	result, err := b.service.PreviewCleanup(ctx, workspaceID, policyKey, principal, now)
+func (b governanceBinding) PreviewCleanup(ctx context.Context, tenantID, policyKey string, principal access.Principal, now time.Time) (contract.CleanupPreview, error) {
+	result, err := b.service.PreviewCleanup(ctx, tenantID, policyKey, principal, now)
 	return result, adaptError(err)
 }
 func (b governanceBinding) CreateCleanupJob(ctx context.Context, value sdkmodel.CleanupJob, principal access.Principal) (sdkmodel.CleanupJob, error) {
@@ -257,12 +257,12 @@ func (b governanceBinding) CreateCleanupJob(ctx context.Context, value sdkmodel.
 	result, err := b.service.CreateCleanupJob(ctx, input, principal)
 	return convertResult[sdkmodel.CleanupJob](result, err)
 }
-func (b governanceBinding) InspectCleanupJob(ctx context.Context, workspaceID, jobID string, principal access.Principal) (sdkmodel.CleanupJob, error) {
-	result, err := b.service.InspectCleanupJob(ctx, workspaceID, jobID, principal)
+func (b governanceBinding) InspectCleanupJob(ctx context.Context, tenantID, jobID string, principal access.Principal) (sdkmodel.CleanupJob, error) {
+	result, err := b.service.InspectCleanupJob(ctx, tenantID, jobID, principal)
 	return convertResult[sdkmodel.CleanupJob](result, err)
 }
-func (b governanceBinding) ProcessCleanupJob(ctx context.Context, workspaceID, jobID, leaseOwner string, leaseTTL time.Duration, batchSize int, now time.Time, principal access.Principal) (sdkmodel.CleanupJob, error) {
-	result, err := b.service.ProcessCleanupJob(ctx, workspaceID, jobID, leaseOwner, leaseTTL, batchSize, now, principal)
+func (b governanceBinding) ProcessCleanupJob(ctx context.Context, tenantID, jobID, leaseOwner string, leaseTTL time.Duration, batchSize int, now time.Time, principal access.Principal) (sdkmodel.CleanupJob, error) {
+	result, err := b.service.ProcessCleanupJob(ctx, tenantID, jobID, leaseOwner, leaseTTL, batchSize, now, principal)
 	return convertResult[sdkmodel.CleanupJob](result, err)
 }
 func (b governanceBinding) Metrics(ctx context.Context, principal access.Principal, now time.Time) (sdkmodel.Metrics, error) {
@@ -285,28 +285,28 @@ func (b governanceBinding) ListSubjectRequests(ctx context.Context, limit int, p
 	result, err := b.service.ListSubjectRequests(ctx, limit, principal)
 	return convertResult[[]sdkmodel.SubjectRequest](result, err)
 }
-func (b governanceBinding) GetSubjectRequest(ctx context.Context, workspaceID, requestID string, principal access.Principal) (sdkmodel.SubjectRequest, error) {
-	result, err := b.service.GetSubjectRequest(ctx, workspaceID, requestID, principal)
+func (b governanceBinding) GetSubjectRequest(ctx context.Context, tenantID, requestID string, principal access.Principal) (sdkmodel.SubjectRequest, error) {
+	result, err := b.service.GetSubjectRequest(ctx, tenantID, requestID, principal)
 	return convertResult[sdkmodel.SubjectRequest](result, err)
 }
-func (b governanceBinding) VerifySubjectRequest(ctx context.Context, workspaceID, requestID, secondFactor string, principal access.Principal) (sdkmodel.SubjectRequest, error) {
-	result, err := b.service.VerifySubjectRequest(ctx, workspaceID, requestID, secondFactor, principal)
+func (b governanceBinding) VerifySubjectRequest(ctx context.Context, tenantID, requestID, secondFactor string, principal access.Principal) (sdkmodel.SubjectRequest, error) {
+	result, err := b.service.VerifySubjectRequest(ctx, tenantID, requestID, secondFactor, principal)
 	return convertResult[sdkmodel.SubjectRequest](result, err)
 }
-func (b governanceBinding) PreviewSubjectRequest(ctx context.Context, workspaceID, requestID string, principal access.Principal) (sdkmodel.SubjectRequest, error) {
-	result, err := b.service.PreviewSubjectRequest(ctx, workspaceID, requestID, principal)
+func (b governanceBinding) PreviewSubjectRequest(ctx context.Context, tenantID, requestID string, principal access.Principal) (sdkmodel.SubjectRequest, error) {
+	result, err := b.service.PreviewSubjectRequest(ctx, tenantID, requestID, principal)
 	return convertResult[sdkmodel.SubjectRequest](result, err)
 }
-func (b governanceBinding) ApproveSubjectRequest(ctx context.Context, workspaceID, requestID string, principal access.Principal) (sdkmodel.SubjectRequest, error) {
-	result, err := b.service.ApproveSubjectRequest(ctx, workspaceID, requestID, principal)
+func (b governanceBinding) ApproveSubjectRequest(ctx context.Context, tenantID, requestID string, principal access.Principal) (sdkmodel.SubjectRequest, error) {
+	result, err := b.service.ApproveSubjectRequest(ctx, tenantID, requestID, principal)
 	return convertResult[sdkmodel.SubjectRequest](result, err)
 }
-func (b governanceBinding) ExecuteSubjectRequest(ctx context.Context, workspaceID, requestID string, principal access.Principal) (sdkmodel.SubjectRequest, error) {
-	result, err := b.service.ExecuteSubjectRequest(ctx, workspaceID, requestID, principal)
+func (b governanceBinding) ExecuteSubjectRequest(ctx context.Context, tenantID, requestID string, principal access.Principal) (sdkmodel.SubjectRequest, error) {
+	result, err := b.service.ExecuteSubjectRequest(ctx, tenantID, requestID, principal)
 	return convertResult[sdkmodel.SubjectRequest](result, err)
 }
-func (b governanceBinding) DownloadSubjectExport(ctx context.Context, workspaceID, requestID string, principal access.Principal, now time.Time) (json.RawMessage, error) {
-	result, err := b.service.DownloadSubjectExport(ctx, workspaceID, requestID, principal, now)
+func (b governanceBinding) DownloadSubjectExport(ctx context.Context, tenantID, requestID string, principal access.Principal, now time.Time) (json.RawMessage, error) {
+	result, err := b.service.DownloadSubjectExport(ctx, tenantID, requestID, principal, now)
 	return result, adaptError(err)
 }
 func (b governanceBinding) ListExternalErasures(ctx context.Context, requestID string, principal access.Principal) ([]sdkmodel.ExternalErasure, error) {
@@ -317,8 +317,8 @@ func (b governanceBinding) ReconcileExternalErasure(ctx context.Context, id, evi
 	result, err := b.service.ReconcileExternalErasure(ctx, id, evidence, principal, now)
 	return convertResult[sdkmodel.ExternalErasure](result, err)
 }
-func (b governanceBinding) ReplayRegisteredDeletions(ctx context.Context, workspaceID string, limit int, principal access.Principal) (int, error) {
-	result, err := b.service.ReplayRegisteredDeletions(ctx, workspaceID, limit, principal)
+func (b governanceBinding) ReplayRegisteredDeletions(ctx context.Context, tenantID string, limit int, principal access.Principal) (int, error) {
+	result, err := b.service.ReplayRegisteredDeletions(ctx, tenantID, limit, principal)
 	return result, adaptError(err)
 }
 
@@ -326,8 +326,8 @@ type systemBinding struct {
 	service *lifecycleapplication.LifecycleApplicationService
 }
 
-func (b systemBinding) InstallDefaultPolicies(ctx context.Context, workspaceID string, principal access.Principal, now time.Time) error {
-	return adaptError(b.service.InstallDefaultPolicies(ctx, workspaceID, principal, now))
+func (b systemBinding) InstallDefaultPolicies(ctx context.Context, tenantID string, principal access.Principal, now time.Time) error {
+	return adaptError(b.service.InstallDefaultPolicies(ctx, tenantID, principal, now))
 }
 func (b systemBinding) Health(ctx context.Context, scope access.SystemScope, now time.Time) (map[string]any, error) {
 	result, err := b.service.HealthForSystem(ctx, scope, now)
@@ -348,7 +348,7 @@ func (b workerBinding) Tick(ctx context.Context, tick sdk.WorkerTick) (sdk.Worke
 
 type archiveStoreBinding struct{ writer infra.ArchiveWriter }
 
-func (b archiveStoreBinding) ArchivePayload(ctx context.Context, workspaceID string, job sdkmodel.CleanupJob, policy sdkmodel.PolicyVersion, sourceTable, resourceID string, payload []byte) (bool, error) {
+func (b archiveStoreBinding) ArchivePayload(ctx context.Context, tenantID string, job sdkmodel.CleanupJob, policy sdkmodel.PolicyVersion, sourceTable, resourceID string, payload []byte) (bool, error) {
 	internalJob, err := convert[internalmodel.CleanupJob](job)
 	if err != nil {
 		return false, err
@@ -357,10 +357,10 @@ func (b archiveStoreBinding) ArchivePayload(ctx context.Context, workspaceID str
 	if err != nil {
 		return false, err
 	}
-	return b.writer.ArchivePayload(ctx, workspaceID, internalJob, internalPolicy, sourceTable, resourceID, payload)
+	return b.writer.ArchivePayload(ctx, tenantID, internalJob, internalPolicy, sourceTable, resourceID, payload)
 }
-func (b archiveStoreBinding) Archived(ctx context.Context, workspaceID, sourceTable, resourceID, policyKey string) (bool, error) {
-	return b.writer.Archived(ctx, workspaceID, sourceTable, resourceID, policyKey)
+func (b archiveStoreBinding) Archived(ctx context.Context, tenantID, sourceTable, resourceID, policyKey string) (bool, error) {
+	return b.writer.Archived(ctx, tenantID, sourceTable, resourceID, policyKey)
 }
 
 func convertResult[T any](value any, sourceErr error) (T, error) {

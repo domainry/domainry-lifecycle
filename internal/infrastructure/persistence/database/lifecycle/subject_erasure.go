@@ -19,24 +19,24 @@ const (
 	subjectErasureFenceOperation = "erase_fence"
 )
 
-func subjectErasureRequestIDs(renderer modulehost.Dialect, workspaceID, subjectID string) *query.SelectBuilder {
-	return query.NewWorkspaceSelectBuilder(renderer, subjectRequestsTable, workspaceID).Columns("request_id").Where(query.And(
+func subjectErasureRequestIDs(renderer modulehost.Dialect, tenantID, subjectID string) *query.SelectBuilder {
+	return query.NewTenantSelectBuilder(renderer, subjectRequestsTable, tenantID).Columns("request_id").Where(query.And(
 		query.NotEqual("request_type", model.SubjectRequestTypeExternalErase),
 		query.Equal("kind", model.SubjectRequestErase),
 		query.Equal("resolved_identity", subjectID),
 	))
 }
 
-func subjectErasureFenceRequests(renderer modulehost.Dialect, workspaceID, subjectID string) *query.SelectBuilder {
-	return query.NewWorkspaceSelectBuilder(renderer, subjectExecutionStepsTable, workspaceID).Columns("request_id").Where(query.And(
+func subjectErasureFenceRequests(renderer modulehost.Dialect, tenantID, subjectID string) *query.SelectBuilder {
+	return query.NewTenantSelectBuilder(renderer, subjectExecutionStepsTable, tenantID).Columns("request_id").Where(query.And(
 		query.Equal("owner", subjectErasureFenceOwner),
 		query.Equal("operation", subjectErasureFenceOperation),
-		query.InSubquery("request_id", subjectErasureRequestIDs(renderer, workspaceID, subjectID)),
+		query.InSubquery("request_id", subjectErasureRequestIDs(renderer, tenantID, subjectID)),
 	))
 }
 
-func (s LifecycleStore) CheckSubjectExportAllowed(ctx context.Context, workspaceID, subjectID string) error {
-	statement, args, err := subjectErasureFenceRequests(s.renderer, workspaceID, subjectID).Limit(1).Build()
+func (s LifecycleStore) CheckSubjectExportAllowed(ctx context.Context, tenantID, subjectID string) error {
+	statement, args, err := subjectErasureFenceRequests(s.renderer, tenantID, subjectID).Limit(1).Build()
 	if err != nil {
 		return err
 	}
@@ -51,8 +51,8 @@ func (s LifecycleStore) CheckSubjectExportAllowed(ctx context.Context, workspace
 	return rows.Err()
 }
 
-func (s LifecycleStore) subjectRequestsForErasure(ctx context.Context, workspaceID, subjectID string) ([]model.SubjectRequest, error) {
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.renderer, subjectRequestsTable, workspaceID).Columns("id", "request_id", "payload_json").
+func (s LifecycleStore) subjectRequestsForErasure(ctx context.Context, tenantID, subjectID string) ([]model.SubjectRequest, error) {
+	statement, args, err := query.NewTenantSelectBuilder(s.renderer, subjectRequestsTable, tenantID).Columns("id", "request_id", "payload_json").
 		Where(query.And(
 			query.NotEqual("request_type", model.SubjectRequestTypeExternalErase),
 			query.Or(query.Equal("resolved_identity", subjectID), query.Equal("subject_id", subjectID)),
@@ -77,7 +77,7 @@ func (s LifecycleStore) subjectRequestsForErasure(ctx context.Context, workspace
 			return nil, err
 		}
 		request.ID, request.RequestID = id, requestID
-		if request.WorkspaceID != workspaceID || request.ResolvedIdentity != "" && request.ResolvedIdentity != subjectID {
+		if request.TenantID != tenantID || request.ResolvedIdentity != "" && request.ResolvedIdentity != subjectID {
 			continue
 		}
 		requests = append(requests, request)
@@ -85,13 +85,13 @@ func (s LifecycleStore) subjectRequestsForErasure(ctx context.Context, workspace
 	return requests, rows.Err()
 }
 
-func (s LifecycleStore) BeginSubjectErasure(ctx context.Context, requestID, workspaceID, subjectID string) ([]model.SubjectExportReference, error) {
-	if requestID == "" || workspaceID == "" || subjectID == "" {
+func (s LifecycleStore) BeginSubjectErasure(ctx context.Context, requestID, tenantID, subjectID string) ([]model.SubjectExportReference, error) {
+	if requestID == "" || tenantID == "" || subjectID == "" {
 		return nil, fmt.Errorf("subject erasure scope is required")
 	}
 	refs := []model.SubjectExportReference{}
 	err := s.host.Transactions().WithinTransaction(ctx, func(txctx context.Context, _ modulehost.DBTX) error {
-		requests, err := s.subjectRequestsForErasure(txctx, workspaceID, subjectID)
+		requests, err := s.subjectRequestsForErasure(txctx, tenantID, subjectID)
 		if err != nil {
 			return err
 		}
@@ -115,7 +115,7 @@ func (s LifecycleStore) BeginSubjectErasure(ctx context.Context, requestID, work
 		if !requestFound {
 			return fmt.Errorf("subject erasure request does not own resolved identity")
 		}
-		statement, args, err := subjectErasureFenceRequests(s.renderer, workspaceID, subjectID).Build()
+		statement, args, err := subjectErasureFenceRequests(s.renderer, tenantID, subjectID).Build()
 		if err != nil {
 			return err
 		}
@@ -151,16 +151,16 @@ func (s LifecycleStore) BeginSubjectErasure(ctx context.Context, requestID, work
 			return err
 		}
 		return s.SaveSubjectExecutionStep(txctx, model.SubjectExecutionStep{
-			WorkspaceID: workspaceID, RequestID: requestID, Owner: subjectErasureFenceOwner,
+			TenantID: tenantID, RequestID: requestID, Owner: subjectErasureFenceOwner,
 			Operation: subjectErasureFenceOperation, Payload: payload, CompletedAt: time.Now().UTC(),
 		})
 	})
 	return refs, err
 }
 
-func (s LifecycleStore) EraseSubjectRequestData(ctx context.Context, requestID, workspaceID, subjectID string) error {
+func (s LifecycleStore) EraseSubjectRequestData(ctx context.Context, requestID, tenantID, subjectID string) error {
 	return s.host.Transactions().WithinTransaction(ctx, func(txctx context.Context, _ modulehost.DBTX) error {
-		requests, err := s.subjectRequestsForErasure(txctx, workspaceID, subjectID)
+		requests, err := s.subjectRequestsForErasure(txctx, tenantID, subjectID)
 		if err != nil {
 			return err
 		}
@@ -187,7 +187,7 @@ func (s LifecycleStore) EraseSubjectRequestData(ctx context.Context, requestID, 
 				return err
 			}
 			if request.Kind == model.SubjectRequestExport {
-				statement, args, err := query.NewWorkspaceDeleteBuilder(s.renderer, subjectExecutionStepsTable, workspaceID).Where(query.Equal("request_id", request.RequestID)).Build()
+				statement, args, err := query.NewTenantDeleteBuilder(s.renderer, subjectExecutionStepsTable, tenantID).Where(query.Equal("request_id", request.RequestID)).Build()
 				if err != nil {
 					return err
 				}

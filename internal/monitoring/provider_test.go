@@ -110,7 +110,7 @@ func TestProviderRoutesTraceDetailOnlyToLifecycleSource(t *testing.T) {
 		OwnerExecutionID: "cleanup_0123456789abcdef0123456789abcdef", ContentReference: "cleanup:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		SpanKind: "lifecycle", OperationKey: monitoringmodel.LifecycleCleanupProcessOperation, Attempt: &attempt,
 	}
-	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: "workspace-a", SubjectID: "operator", RequestID: "0123456789abcdef0123456789abcdef"}
+	principal := monitoringcontract.TraceDetailPrincipal{TenantID: "tenant-a", SubjectID: "operator", RequestID: "0123456789abcdef0123456789abcdef"}
 	detail, err := provider.ResolveTraceDetail(t.Context(), request, principal)
 	if err != nil || detail.OwnerExecutionID != request.OwnerExecutionID {
 		t.Fatalf("detail=%+v err=%v", detail, err)

@@ -12,9 +12,9 @@ import (
 	"github.com/domainry/domainry-orm/query"
 )
 
-func (s LifecycleStore) Metrics(ctx context.Context, workspaceID string, now time.Time, filter lifecyclepersistence.DataScopeFilter) (lifecyclemodel.Metrics, error) {
+func (s LifecycleStore) Metrics(ctx context.Context, tenantID string, now time.Time, filter lifecyclepersistence.DataScopeFilter) (lifecyclemodel.Metrics, error) {
 	metrics := lifecyclemodel.Metrics{}
-	queryValue, args, buildErr := query.NewWorkspaceSelectBuilder(s.renderer, "_lifecycle_cleanup_jobs", workspaceID).Projections(query.Project(query.CountAll()), query.Project(query.Min(query.Column("updated_at")))).Where(andPredicates(query.In("status", lifecyclemodel.CleanupStatusPending, lifecyclemodel.CleanupStatusPaused, lifecyclemodel.CleanupStatusFailed), dataScopePredicate(filter, "requested_by", "owner_org_id"))).Build()
+	queryValue, args, buildErr := query.NewTenantSelectBuilder(s.renderer, "_lifecycle_cleanup_jobs", tenantID).Projections(query.Project(query.CountAll()), query.Project(query.Min(query.Column("updated_at")))).Where(andPredicates(query.In("status", lifecyclemodel.CleanupStatusPending, lifecyclemodel.CleanupStatusPaused, lifecyclemodel.CleanupStatusFailed), dataScopePredicate(filter, "requested_by", "owner_org_id"))).Build()
 	if buildErr != nil {
 		return metrics, buildErr
 	}
@@ -25,14 +25,14 @@ func (s LifecycleStore) Metrics(ctx context.Context, workspaceID string, now tim
 	if oldest.Valid {
 		metrics.OldestEligible = parseLifecycleTime(oldest.Int64)
 	}
-	queryValue, args, buildErr = query.NewWorkspaceSelectBuilder(s.renderer, "_lifecycle_legal_holds", workspaceID).Projections(query.Project(query.CountAll())).Where(andPredicates(query.LessThanOrEqual("starts_at", lifecycleTime(now)), query.Or(query.Equal("ends_at", int64(0)), query.GreaterThan("ends_at", lifecycleTime(now))), dataScopePredicate(filter, "created_by", "owner_org_id"))).Build()
+	queryValue, args, buildErr = query.NewTenantSelectBuilder(s.renderer, "_lifecycle_legal_holds", tenantID).Projections(query.Project(query.CountAll())).Where(andPredicates(query.LessThanOrEqual("starts_at", lifecycleTime(now)), query.Or(query.Equal("ends_at", int64(0)), query.GreaterThan("ends_at", lifecycleTime(now))), dataScopePredicate(filter, "created_by", "owner_org_id"))).Build()
 	if buildErr != nil {
 		return metrics, buildErr
 	}
 	if err := s.database(ctx).QueryRowContext(ctx, queryValue, args...).Scan(&metrics.LegalHoldCount); err != nil {
 		return metrics, err
 	}
-	queryValue, args, buildErr = query.NewWorkspaceSelectBuilder(s.renderer, "_lifecycle_cleanup_jobs", workspaceID).Columns("payload_json").Where(dataScopePredicate(filter, "requested_by", "owner_org_id")).Build()
+	queryValue, args, buildErr = query.NewTenantSelectBuilder(s.renderer, "_lifecycle_cleanup_jobs", tenantID).Columns("payload_json").Where(dataScopePredicate(filter, "requested_by", "owner_org_id")).Build()
 	if buildErr != nil {
 		return metrics, fmt.Errorf("build lifecycle cleanup result metrics query: %w", buildErr)
 	}

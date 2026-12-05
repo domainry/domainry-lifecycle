@@ -36,7 +36,7 @@ An operator first previews policy `expired_subject_exports`, receives twelve eli
 
 ## Permissions and scope
 
-Preview is a governed read. Creating cleanup work and replaying deletion are separate high-risk write permissions with caller idempotency and mutation audit. The caller cannot select arbitrary Workspace data outside the Principal scope, and the worker uses system authority only for already-authorized durable work.
+Preview is a governed read. Creating cleanup work and replaying deletion are separate high-risk write permissions with caller idempotency and mutation audit. The caller cannot select arbitrary Tenant data outside the Principal scope, and the worker uses system authority only for already-authorized durable work.
 
 ## Boundaries
 

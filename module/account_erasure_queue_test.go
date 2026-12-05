@@ -33,10 +33,10 @@ func TestAccountErasureQueueCommitsWithActionAndExecutesAfterCommit(t *testing.T
 		t.Fatal("account erasure port not bound")
 	}
 	scope := access.NewSystemScope(access.SystemScopeGlobal, "project action account erasure")
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace-a")
-	approval := contract.AccountErasureApproval{WorkspaceID: "workspace-a", RequestID: "subreq_00000000000000000000000000000001", SubjectID: "subject-1", RequestedBy: "subject-1", ApprovedBy: "operator",
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant-a")
+	approval := contract.AccountErasureApproval{TenantID: "tenant-a", RequestID: "subreq_00000000000000000000000000000001", SubjectID: "subject-1", RequestedBy: "subject-1", ApprovedBy: "operator",
 		OwnerOrgID: "org-a", ActionKey: "member.process_deletion", ApprovalID: "governance-request-1", BindingKey: "member", ObjectKey: "member", ProfileID: "member-1"}
-	reference := contract.AccountErasureReference{WorkspaceID: approval.WorkspaceID, RequestID: approval.RequestID, OwnerOrgID: approval.OwnerOrgID, BindingKey: approval.BindingKey, ObjectKey: approval.ObjectKey, ProfileID: approval.ProfileID}
+	reference := contract.AccountErasureReference{TenantID: approval.TenantID, RequestID: approval.RequestID, OwnerOrgID: approval.OwnerOrgID, BindingKey: approval.BindingKey, ObjectKey: approval.ObjectKey, ProfileID: approval.ProfileID}
 	if _, err = queue.StageApprovedAccountErasure(ctx, approval, scope); err == nil {
 		t.Fatal("queue accepted without Action transaction")
 	}
@@ -95,10 +95,10 @@ func TestAccountErasureQueueCommitsWithActionAndExecutesAfterCommit(t *testing.T
 	if _, err = queue.GetAccountErasure(ctx, wrongOrg, scope); err == nil {
 		t.Fatal("cross-organization receipt read accepted")
 	}
-	wrongWorkspace := reference
-	wrongWorkspace.WorkspaceID = "other-workspace"
-	if _, err = queue.GetAccountErasure(ctx, wrongWorkspace, scope); err == nil {
-		t.Fatal("cross-workspace receipt read accepted")
+	wrongTenant := reference
+	wrongTenant.TenantID = "other-tenant"
+	if _, err = queue.GetAccountErasure(ctx, wrongTenant, scope); err == nil {
+		t.Fatal("cross-tenant receipt read accepted")
 	}
 	wrongProfile := reference
 	wrongProfile.ProfileID = "other-member"
@@ -145,10 +145,10 @@ func TestAccountErasureQueueRetriesFailedCleanupWithDurablePlan(t *testing.T) {
 	}
 	queue := binding.(sdk.AccountErasureBinding).AccountErasures()
 	scope := access.NewSystemScope(access.SystemScopeGlobal, "project action account erasure")
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace-a")
-	approval := contract.AccountErasureApproval{WorkspaceID: "workspace-a", RequestID: "subreq_00000000000000000000000000000002", SubjectID: "subject-1", RequestedBy: "subject-1", ApprovedBy: "operator",
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant-a")
+	approval := contract.AccountErasureApproval{TenantID: "tenant-a", RequestID: "subreq_00000000000000000000000000000002", SubjectID: "subject-1", RequestedBy: "subject-1", ApprovedBy: "operator",
 		OwnerOrgID: "org-a", ActionKey: "member.process_deletion", ApprovalID: "governance-request-2", BindingKey: "member", ObjectKey: "member", ProfileID: "member-1"}
-	reference := contract.AccountErasureReference{WorkspaceID: approval.WorkspaceID, RequestID: approval.RequestID, OwnerOrgID: approval.OwnerOrgID, BindingKey: approval.BindingKey, ObjectKey: approval.ObjectKey, ProfileID: approval.ProfileID}
+	reference := contract.AccountErasureReference{TenantID: approval.TenantID, RequestID: approval.RequestID, OwnerOrgID: approval.OwnerOrgID, BindingKey: approval.BindingKey, ObjectKey: approval.ObjectKey, ProfileID: approval.ProfileID}
 	if err = host.Transactions().WithinTransaction(ctx, func(txctx context.Context, _ modulehost.DBTX) error {
 		_, err := queue.StageApprovedAccountErasure(txctx, approval, scope)
 		return err

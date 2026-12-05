@@ -17,10 +17,10 @@ type subjectRequestErasure struct {
 }
 
 type subjectRequestErasurePlan struct {
-	RequestID   string                         `json:"request_id"`
-	WorkspaceID string                         `json:"workspace_id"`
-	SubjectID   string                         `json:"subject_id"`
-	Exports     []model.SubjectExportReference `json:"exports"`
+	RequestID string                         `json:"request_id"`
+	TenantID  string                         `json:"tenant_id"`
+	SubjectID string                         `json:"subject_id"`
+	Exports   []model.SubjectExportReference `json:"exports"`
 }
 
 func NewSubjectRequestErasure(repository repository.SubjectErasureRepository, artifacts contract.SubjectArtifactStore) contract.SubjectExecutionHandler {
@@ -36,19 +36,19 @@ func (s subjectRequestErasure) ExportSubjectForRequest(context.Context, string, 
 func (s subjectRequestErasure) EraseSubjectForRequest(context.Context, string, string, string, []sdkmodel.LegalHold) (json.RawMessage, error) {
 	return nil, lifecycleBadRequest(fmt.Errorf("Lifecycle erasure requires a persisted plan"))
 }
-func (s subjectRequestErasure) PrepareSubjectErasure(ctx context.Context, requestID, workspaceID, subjectID string) (json.RawMessage, error) {
+func (s subjectRequestErasure) PrepareSubjectErasure(ctx context.Context, requestID, tenantID, subjectID string) (json.RawMessage, error) {
 	if _, ok := s.artifacts.(contract.SubjectExportDeleter); !ok {
 		return nil, lifecycleUnavailable(fmt.Errorf("subject export deletion unavailable"))
 	}
-	exports, err := s.repository.BeginSubjectErasure(ctx, requestID, workspaceID, subjectID)
+	exports, err := s.repository.BeginSubjectErasure(ctx, requestID, tenantID, subjectID)
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(subjectRequestErasurePlan{RequestID: requestID, WorkspaceID: workspaceID, SubjectID: subjectID, Exports: exports})
+	return json.Marshal(subjectRequestErasurePlan{RequestID: requestID, TenantID: tenantID, SubjectID: subjectID, Exports: exports})
 }
-func (s subjectRequestErasure) ErasePreparedSubject(ctx context.Context, requestID, workspaceID, subjectID string, raw json.RawMessage, holds []sdkmodel.LegalHold) (json.RawMessage, error) {
+func (s subjectRequestErasure) ErasePreparedSubject(ctx context.Context, requestID, tenantID, subjectID string, raw json.RawMessage, holds []sdkmodel.LegalHold) (json.RawMessage, error) {
 	var plan subjectRequestErasurePlan
-	if json.Unmarshal(raw, &plan) != nil || requestID == "" || plan.RequestID != requestID || plan.WorkspaceID != workspaceID || plan.SubjectID != subjectID {
+	if json.Unmarshal(raw, &plan) != nil || requestID == "" || plan.RequestID != requestID || plan.TenantID != tenantID || plan.SubjectID != subjectID {
 		return nil, lifecycleForbidden(fmt.Errorf("Lifecycle erasure plan scope mismatch"))
 	}
 	if len(holds) > 0 {
@@ -58,11 +58,11 @@ func (s subjectRequestErasure) ErasePreparedSubject(ctx context.Context, request
 	if !ok {
 		return nil, lifecycleUnavailable(fmt.Errorf("subject export deletion unavailable"))
 	}
-	if err := s.repository.EraseSubjectRequestData(ctx, requestID, workspaceID, subjectID); err != nil {
+	if err := s.repository.EraseSubjectRequestData(ctx, requestID, tenantID, subjectID); err != nil {
 		return nil, err
 	}
 	for _, export := range plan.Exports {
-		if err := deleter.DeleteSubjectExport(ctx, workspaceID, export.Reference); err != nil {
+		if err := deleter.DeleteSubjectExport(ctx, tenantID, export.Reference); err != nil {
 			return nil, err
 		}
 	}

@@ -97,7 +97,7 @@ func TestSchemaOwnershipMatchesCanonicalSQLiteDDL(t *testing.T) {
 		}
 	}
 	joined := strings.Join(migrations[0].Statements, "\n")
-	for _, retiredIndex := range []string{"uniq_lifecycle_hold_workspace_identity", "uniq_lifecycle_cleanup_workspace_identity"} {
+	for _, retiredIndex := range []string{"uniq_lifecycle_hold_tenant_identity", "uniq_lifecycle_cleanup_tenant_identity"} {
 		if strings.Contains(joined, retiredIndex) {
 			t.Fatalf("Lifecycle final schema retained redundant identity index %s", retiredIndex)
 		}

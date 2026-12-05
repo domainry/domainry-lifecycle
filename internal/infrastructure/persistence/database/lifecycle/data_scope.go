@@ -53,15 +53,15 @@ func andPredicates(predicates ...query.Predicate) query.Predicate {
 	return query.And(values...)
 }
 
-func (s LifecycleStore) cleanupJobScopePredicate(workspaceID string, filter lifecyclepersistence.DataScopeFilter) query.Predicate {
-	return s.cleanupJobReferenceScopePredicate("job_id", workspaceID, filter)
+func (s LifecycleStore) cleanupJobScopePredicate(tenantID string, filter lifecyclepersistence.DataScopeFilter) query.Predicate {
+	return s.cleanupJobReferenceScopePredicate("job_id", tenantID, filter)
 }
 
-func (s LifecycleStore) cleanupJobReferenceScopePredicate(column, workspaceID string, filter lifecyclepersistence.DataScopeFilter) query.Predicate {
+func (s LifecycleStore) cleanupJobReferenceScopePredicate(column, tenantID string, filter lifecyclepersistence.DataScopeFilter) query.Predicate {
 	if filter.Normalized().Unrestricted {
 		return nil
 	}
-	subquery := query.NewWorkspaceSelectBuilder(s.renderer, "_lifecycle_cleanup_jobs", workspaceID).Columns("job_id")
+	subquery := query.NewTenantSelectBuilder(s.renderer, "_lifecycle_cleanup_jobs", tenantID).Columns("job_id")
 	subquery.Where(dataScopePredicate(filter, "requested_by", "owner_org_id"))
 	return query.InSubquery(column, subquery)
 }

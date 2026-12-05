@@ -49,8 +49,8 @@ type subjectExportArtifactMetadata struct {
 	ResolvedIdentity string `json:"resolved_identity"`
 }
 
-func subjectExportArtifactID(workspaceID, requestID string) string {
-	digest := sha256.Sum256([]byte(strings.TrimSpace(workspaceID) + "\x00" + strings.TrimSpace(requestID)))
+func subjectExportArtifactID(tenantID, requestID string) string {
+	digest := sha256.Sum256([]byte(strings.TrimSpace(tenantID) + "\x00" + strings.TrimSpace(requestID)))
 	return "lifecycle_subject_export_" + hex.EncodeToString(digest[:])
 }
 
@@ -60,20 +60,20 @@ func subjectExportBindingID(artifactID, relation string) string {
 }
 
 func (s *SubjectArtifactStore) PutSubjectExport(ctx context.Context, input lifecyclecontract.SubjectExportWrite) (result lifecyclecontract.SubjectExportReference, err error) {
-	input.WorkspaceID, input.RequestID = strings.TrimSpace(input.WorkspaceID), strings.TrimSpace(input.RequestID)
+	input.TenantID, input.RequestID = strings.TrimSpace(input.TenantID), strings.TrimSpace(input.RequestID)
 	input.ResolvedIdentity, input.CreatedBy, input.OwnerOrgID = strings.TrimSpace(input.ResolvedIdentity), strings.TrimSpace(input.CreatedBy), strings.TrimSpace(input.OwnerOrgID)
 	input.ExpiresAt = input.ExpiresAt.UTC().Truncate(time.Millisecond)
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if input.WorkspaceID == "" || input.RequestID == "" || input.ResolvedIdentity == "" || input.CreatedBy == "" || !json.Valid(input.Payload) || !input.ExpiresAt.After(time.Now().UTC()) {
+	if input.TenantID == "" || input.RequestID == "" || input.ResolvedIdentity == "" || input.CreatedBy == "" || !json.Valid(input.Payload) || !input.ExpiresAt.After(time.Now().UTC()) {
 		return result, fmt.Errorf("subject export identity, payload and future expiry are required")
 	}
 	if s.host == nil || s.host.Transactions() == nil || s.artifacts == nil || s.content == nil || s.writer == nil {
 		return result, fmt.Errorf("lifecycle shared subject export Artifact persistence is unavailable")
 	}
-	idempotencyKey := subjectExportArtifactID(input.WorkspaceID, input.RequestID)
-	if existing, found, lookupErr := s.artifacts.ByIdempotency(lifecycleArtifactContext(ctx), input.WorkspaceID, sharedartifact.OwnerLifecycle, "subject_export", idempotencyKey); lookupErr != nil {
+	idempotencyKey := subjectExportArtifactID(input.TenantID, input.RequestID)
+	if existing, found, lookupErr := s.artifacts.ByIdempotency(lifecycleArtifactContext(ctx), input.TenantID, sharedartifact.OwnerLifecycle, "subject_export", idempotencyKey); lookupErr != nil {
 		return result, lookupErr
 	} else if found {
 		return lifecyclecontract.SubjectExportReference{ArtifactID: existing.ArtifactID, ExpiresAt: existing.ExpiresAt}, nil
@@ -82,7 +82,7 @@ func (s *SubjectArtifactStore) PutSubjectExport(ctx context.Context, input lifec
 	if err != nil {
 		return result, err
 	}
-	info, err := s.writer.PutImmutable(ctx, input.WorkspaceID, idempotencyKey, input.Payload)
+	info, err := s.writer.PutImmutable(ctx, input.TenantID, idempotencyKey, input.Payload)
 	if err != nil {
 		return result, err
 	}
@@ -90,9 +90,9 @@ func (s *SubjectArtifactStore) PutSubjectExport(ctx context.Context, input lifec
 		if err == nil {
 			return
 		}
-		current, found, readErr := s.artifacts.ByIdempotency(context.WithoutCancel(ctx), input.WorkspaceID, sharedartifact.OwnerLifecycle, "subject_export", idempotencyKey)
+		current, found, readErr := s.artifacts.ByIdempotency(context.WithoutCancel(ctx), input.TenantID, sharedartifact.OwnerLifecycle, "subject_export", idempotencyKey)
 		if readErr == nil && (!found || current.StorageReference != info.Reference) {
-			_ = s.content.Delete(context.WithoutCancel(ctx), input.WorkspaceID, info.Reference)
+			_ = s.content.Delete(context.WithoutCancel(ctx), input.TenantID, info.Reference)
 		}
 	}()
 	digest := sha256.Sum256(input.Payload)
@@ -105,7 +105,7 @@ func (s *SubjectArtifactStore) PutSubjectExport(ctx context.Context, input lifec
 	}
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	value := sharedartifact.Artifact{
-		ArtifactID: artifactID, WorkspaceID: input.WorkspaceID, Owner: sharedartifact.OwnerLifecycle, Kind: "subject_export", IdempotencyKey: idempotencyKey,
+		ArtifactID: artifactID, TenantID: input.TenantID, Owner: sharedartifact.OwnerLifecycle, Kind: "subject_export", IdempotencyKey: idempotencyKey,
 		CreatedBy: input.CreatedBy, OwnerOrgID: input.OwnerOrgID, Filename: artifactID + ".json", MediaType: "application/json",
 		ContentSHA256: info.SHA256, SizeBytes: info.Size, StorageReference: info.Reference,
 		Status: sharedartifact.StatusAvailable, ExpiresAt: input.ExpiresAt, ScanStatus: sharedartifact.ScanNotRequired,
@@ -123,8 +123,8 @@ func (s *SubjectArtifactStore) PutSubjectExport(ctx context.Context, input lifec
 			return fmt.Errorf("Lifecycle subject export Artifact identity conflict")
 		}
 		bindings := []sharedartifact.Binding{
-			{WorkspaceID: input.WorkspaceID, ArtifactID: artifactID, Owner: sharedartifact.OwnerLifecycle, Kind: sharedartifact.BindingJob, ResourceType: "lifecycle.subject_request", ResourceID: input.RequestID, Metadata: json.RawMessage(`{}`), CreatedAt: now},
-			{WorkspaceID: input.WorkspaceID, ArtifactID: artifactID, Owner: sharedartifact.OwnerLifecycle, Kind: sharedartifact.BindingSubject, ResourceType: "data_subject", ResourceID: input.ResolvedIdentity, Metadata: json.RawMessage(`{}`), CreatedAt: now},
+			{TenantID: input.TenantID, ArtifactID: artifactID, Owner: sharedartifact.OwnerLifecycle, Kind: sharedartifact.BindingJob, ResourceType: "lifecycle.subject_request", ResourceID: input.RequestID, Metadata: json.RawMessage(`{}`), CreatedAt: now},
+			{TenantID: input.TenantID, ArtifactID: artifactID, Owner: sharedartifact.OwnerLifecycle, Kind: sharedartifact.BindingSubject, ResourceType: "data_subject", ResourceID: input.ResolvedIdentity, Metadata: json.RawMessage(`{}`), CreatedAt: now},
 		}
 		for _, binding := range bindings {
 			if _, _, bindErr := s.artifacts.Bind(artifactCtx, binding); bindErr != nil {
@@ -139,15 +139,15 @@ func (s *SubjectArtifactStore) PutSubjectExport(ctx context.Context, input lifec
 	return lifecyclecontract.SubjectExportReference{ArtifactID: stored.ArtifactID, ExpiresAt: stored.ExpiresAt}, nil
 }
 
-func (s *SubjectArtifactStore) ReadSubjectExport(ctx context.Context, workspaceID, artifactID string, now time.Time) (json.RawMessage, error) {
-	workspaceID, artifactID, now = strings.TrimSpace(workspaceID), strings.TrimSpace(artifactID), now.UTC()
+func (s *SubjectArtifactStore) ReadSubjectExport(ctx context.Context, tenantID, artifactID string, now time.Time) (json.RawMessage, error) {
+	tenantID, artifactID, now = strings.TrimSpace(tenantID), strings.TrimSpace(artifactID), now.UTC()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if workspaceID == "" || artifactID == "" || now.IsZero() || s.artifacts == nil || s.content == nil {
+	if tenantID == "" || artifactID == "" || now.IsZero() || s.artifacts == nil || s.content == nil {
 		return nil, fmt.Errorf("lifecycle shared subject export Artifact persistence is unavailable")
 	}
-	value, found, err := s.artifacts.ByID(lifecycleArtifactContext(ctx), workspaceID, artifactID)
+	value, found, err := s.artifacts.ByID(lifecycleArtifactContext(ctx), tenantID, artifactID)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +157,7 @@ func (s *SubjectArtifactStore) ReadSubjectExport(ctx context.Context, workspaceI
 	if value.Owner != sharedartifact.OwnerLifecycle || value.Kind != "subject_export" || value.Status != sharedartifact.StatusAvailable || value.ExpiresAt.IsZero() || !now.Before(value.ExpiresAt) || value.SizeBytes < 0 || value.StorageReference == "" {
 		return nil, fmt.Errorf("subject export unavailable or expired")
 	}
-	reader, err := s.content.Open(ctx, workspaceID, value.StorageReference)
+	reader, err := s.content.Open(ctx, tenantID, value.StorageReference)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +173,7 @@ func (s *SubjectArtifactStore) ReadSubjectExport(ctx context.Context, workspaceI
 	if int64(len(raw)) != value.SizeBytes || !strings.EqualFold(hex.EncodeToString(digest[:]), value.ContentSHA256) || !json.Valid(raw) {
 		return nil, fmt.Errorf("subject export content evidence mismatch")
 	}
-	current, found, err := s.artifacts.ByID(lifecycleArtifactContext(ctx), workspaceID, artifactID)
+	current, found, err := s.artifacts.ByID(lifecycleArtifactContext(ctx), tenantID, artifactID)
 	if err != nil {
 		return nil, err
 	}
@@ -195,13 +195,13 @@ func (s *SubjectArtifactStore) DeleteExpiredSubjectExports(ctx context.Context, 
 	return result.Deleted, err
 }
 
-func (s *SubjectArtifactStore) DeleteSubjectExport(ctx context.Context, workspaceID, artifactID string) error {
-	workspaceID, artifactID = strings.TrimSpace(workspaceID), strings.TrimSpace(artifactID)
-	if workspaceID == "" || artifactID == "" || s.artifacts == nil || s.content == nil {
+func (s *SubjectArtifactStore) DeleteSubjectExport(ctx context.Context, tenantID, artifactID string) error {
+	tenantID, artifactID = strings.TrimSpace(tenantID), strings.TrimSpace(artifactID)
+	if tenantID == "" || artifactID == "" || s.artifacts == nil || s.content == nil {
 		return fmt.Errorf("lifecycle shared subject export Artifact persistence is unavailable")
 	}
 	artifactCtx := lifecycleArtifactContext(ctx)
-	value, found, err := s.artifacts.ByID(artifactCtx, workspaceID, artifactID)
+	value, found, err := s.artifacts.ByID(artifactCtx, tenantID, artifactID)
 	if err != nil {
 		return err
 	}
@@ -210,14 +210,14 @@ func (s *SubjectArtifactStore) DeleteSubjectExport(ctx context.Context, workspac
 	}
 	now := time.Now().UTC()
 	if value.Status == sharedartifact.StatusAvailable {
-		changed, transitionErr := s.artifacts.Transition(artifactCtx, workspaceID, artifactID, sharedartifact.StatusAvailable, sharedartifact.StatusExpired, value.ScanStatus, now)
+		changed, transitionErr := s.artifacts.Transition(artifactCtx, tenantID, artifactID, sharedartifact.StatusAvailable, sharedartifact.StatusExpired, value.ScanStatus, now)
 		if transitionErr != nil {
 			return transitionErr
 		}
 		if changed {
 			value.Status = sharedartifact.StatusExpired
 		} else {
-			value, found, err = s.artifacts.ByID(artifactCtx, workspaceID, artifactID)
+			value, found, err = s.artifacts.ByID(artifactCtx, tenantID, artifactID)
 			if err != nil {
 				return err
 			}
@@ -232,14 +232,14 @@ func (s *SubjectArtifactStore) DeleteSubjectExport(ctx context.Context, workspac
 	if value.Status != sharedartifact.StatusExpired && value.Status != sharedartifact.StatusRejected {
 		return fmt.Errorf("subject export is not in a deletable terminal state")
 	}
-	if err := s.content.Delete(ctx, workspaceID, value.StorageReference); err != nil && !errors.Is(err, sharedartifact.ErrContentNotFound) {
+	if err := s.content.Delete(ctx, tenantID, value.StorageReference); err != nil && !errors.Is(err, sharedartifact.ErrContentNotFound) {
 		return err
 	}
-	changed, err := s.artifacts.Transition(artifactCtx, workspaceID, artifactID, value.Status, sharedartifact.StatusDeleted, value.ScanStatus, now)
+	changed, err := s.artifacts.Transition(artifactCtx, tenantID, artifactID, value.Status, sharedartifact.StatusDeleted, value.ScanStatus, now)
 	if err != nil || changed {
 		return err
 	}
-	current, found, err := s.artifacts.ByID(artifactCtx, workspaceID, artifactID)
+	current, found, err := s.artifacts.ByID(artifactCtx, tenantID, artifactID)
 	if err != nil {
 		return err
 	}
@@ -256,7 +256,7 @@ func (s *SubjectArtifactStore) DeleteSubjectFileVersion(ctx context.Context, ref
 	var terminal sharedartifact.Artifact
 	registered := false
 	err := s.host.Transactions().WithinTransaction(ctx, func(txctx context.Context, _ modulehost.DBTX) error {
-		values, err := s.artifacts.List(lifecycleArtifactContext(txctx), ref.WorkspaceID, sharedartifact.Query{
+		values, err := s.artifacts.List(lifecycleArtifactContext(txctx), ref.TenantID, sharedartifact.Query{
 			Owner: sharedartifact.OwnerUploads, Kind: "file", StorageReference: expected.Filename, Limit: 2,
 		})
 		if err != nil {
@@ -285,7 +285,7 @@ func (s *SubjectArtifactStore) DeleteSubjectFileVersion(ctx context.Context, ref
 			return err
 		}
 		changed, err := s.artifacts.Update(lifecycleArtifactContext(txctx), sharedartifact.Mutation{
-			WorkspaceID: terminal.WorkspaceID, ArtifactID: terminal.ArtifactID, Owner: terminal.Owner, Kind: terminal.Kind,
+			TenantID: terminal.TenantID, ArtifactID: terminal.ArtifactID, Owner: terminal.Owner, Kind: terminal.Kind,
 			ExpectedStatus: terminal.Status, ExpectedScanStatus: terminal.ScanStatus,
 			Status: sharedartifact.StatusExpired, ScanStatus: terminal.ScanStatus, ExpiresAt: terminal.ExpiresAt,
 			Metadata: raw, UpdatedAt: time.Now().UTC(),
@@ -308,7 +308,7 @@ func (s *SubjectArtifactStore) DeleteSubjectFileVersion(ctx context.Context, ref
 		return result, err
 	}
 	err = s.host.Transactions().WithinTransaction(ctx, func(txctx context.Context, _ modulehost.DBTX) error {
-		current, found, err := s.artifacts.ByID(lifecycleArtifactContext(txctx), terminal.WorkspaceID, terminal.ArtifactID)
+		current, found, err := s.artifacts.ByID(lifecycleArtifactContext(txctx), terminal.TenantID, terminal.ArtifactID)
 		if err != nil {
 			return err
 		}
@@ -334,7 +334,7 @@ func (s *SubjectArtifactStore) DeleteSubjectFileVersion(ctx context.Context, ref
 			return err
 		}
 		changed, err := s.artifacts.Update(lifecycleArtifactContext(txctx), sharedartifact.Mutation{
-			WorkspaceID: current.WorkspaceID, ArtifactID: current.ArtifactID, Owner: current.Owner, Kind: current.Kind,
+			TenantID: current.TenantID, ArtifactID: current.ArtifactID, Owner: current.Owner, Kind: current.Kind,
 			ExpectedStatus: current.Status, ExpectedScanStatus: current.ScanStatus,
 			Status: sharedartifact.StatusDeleted, ScanStatus: current.ScanStatus, Metadata: raw, UpdatedAt: time.Now().UTC(),
 		})
@@ -342,7 +342,7 @@ func (s *SubjectArtifactStore) DeleteSubjectFileVersion(ctx context.Context, ref
 			return err
 		}
 		if !changed {
-			latest, latestFound, readErr := s.artifacts.ByID(lifecycleArtifactContext(txctx), current.WorkspaceID, current.ArtifactID)
+			latest, latestFound, readErr := s.artifacts.ByID(lifecycleArtifactContext(txctx), current.TenantID, current.ArtifactID)
 			if readErr != nil {
 				return readErr
 			}

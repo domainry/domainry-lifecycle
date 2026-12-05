@@ -52,15 +52,15 @@ func (s *SubjectStore) DeleteExpiredUploadStaging(ctx context.Context, now time.
 	}
 	cutoff := now.Add(-time.Hour)
 	deleted := 0
-	for _, workspace := range entries {
+	for _, tenant := range entries {
 		if err := ctx.Err(); err != nil {
 			return deleted, err
 		}
-		if !workspace.IsDir() || !strings.HasPrefix(workspace.Name(), "workspace-") {
+		if !tenant.IsDir() || !strings.HasPrefix(tenant.Name(), "tenant-") {
 			continue
 		}
-		workspacePath := filepath.Join(root, workspace.Name())
-		files, readErr := localReadDir(workspacePath)
+		tenantPath := filepath.Join(root, tenant.Name())
+		files, readErr := localReadDir(tenantPath)
 		if readErr != nil {
 			return deleted, readErr
 		}
@@ -75,7 +75,7 @@ func (s *SubjectStore) DeleteExpiredUploadStaging(ctx context.Context, now time.
 			if info.ModTime().After(cutoff) {
 				continue
 			}
-			if removeErr := localRemove(filepath.Join(workspacePath, file.Name())); removeErr != nil {
+			if removeErr := localRemove(filepath.Join(tenantPath, file.Name())); removeErr != nil {
 				return deleted, removeErr
 			}
 			deleted++
@@ -85,7 +85,7 @@ func (s *SubjectStore) DeleteExpiredUploadStaging(ctx context.Context, now time.
 }
 
 func (s *SubjectStore) ExportSubjectFile(ctx context.Context, reference lifecyclecontract.SubjectFileReference) (lifecyclecontract.SubjectFileEvidence, error) {
-	workspaceID, filename, err := subjectFileIdentity(reference)
+	tenantID, filename, err := subjectFileIdentity(reference)
 	if err != nil {
 		return lifecyclecontract.SubjectFileEvidence{}, err
 	}
@@ -93,7 +93,7 @@ func (s *SubjectStore) ExportSubjectFile(ctx context.Context, reference lifecycl
 		if err := ctx.Err(); err != nil {
 			return lifecyclecontract.SubjectFileEvidence{}, err
 		}
-		reader, err := s.content.Open(ctx, workspaceID, filename)
+		reader, err := s.content.Open(ctx, tenantID, filename)
 		if err != nil {
 			return lifecyclecontract.SubjectFileEvidence{}, err
 		}
@@ -136,7 +136,7 @@ func (s *SubjectStore) ExportSubjectFile(ctx context.Context, reference lifecycl
 }
 
 func (s *SubjectStore) DeleteSubjectFile(ctx context.Context, reference lifecyclecontract.SubjectFileReference) (lifecyclecontract.SubjectFileEvidence, error) {
-	workspaceID, filename, err := subjectFileIdentity(reference)
+	tenantID, filename, err := subjectFileIdentity(reference)
 	if err != nil {
 		return lifecyclecontract.SubjectFileEvidence{}, err
 	}
@@ -146,7 +146,7 @@ func (s *SubjectStore) DeleteSubjectFile(ctx context.Context, reference lifecycl
 			return lifecyclecontract.SubjectFileEvidence{}, err
 		}
 		evidence.Content = nil
-		if err := s.content.Delete(ctx, workspaceID, filename); err != nil {
+		if err := s.content.Delete(ctx, tenantID, filename); err != nil {
 			return lifecyclecontract.SubjectFileEvidence{}, err
 		}
 		return evidence, nil
@@ -167,12 +167,12 @@ func (s *SubjectStore) DeleteSubjectFile(ctx context.Context, reference lifecycl
 }
 
 func (s *SubjectStore) subjectFilePath(reference lifecyclecontract.SubjectFileReference) (string, string, error) {
-	workspaceID, filename, err := subjectFileIdentity(reference)
+	tenantID, filename, err := subjectFileIdentity(reference)
 	if err != nil {
 		return "", "", err
 	}
-	digest := sha256.Sum256([]byte(workspaceID))
-	workspaceDirectory := "workspace-" + hex.EncodeToString(digest[:16])
+	digest := sha256.Sum256([]byte(tenantID))
+	tenantDirectory := "tenant-" + hex.EncodeToString(digest[:16])
 	if strings.TrimSpace(s.uploadRoot) == "" {
 		return "", "", fmt.Errorf("upload root is required")
 	}
@@ -180,12 +180,12 @@ func (s *SubjectStore) subjectFilePath(reference lifecyclecontract.SubjectFileRe
 	if err != nil {
 		return "", "", fmt.Errorf("upload root is required")
 	}
-	path := filepath.Join(root, workspaceDirectory, filename)
+	path := filepath.Join(root, tenantDirectory, filename)
 	return path, filename, nil
 }
 
 func subjectFileIdentity(reference lifecyclecontract.SubjectFileReference) (string, string, error) {
-	workspace, err := lifecycleaccess.NewWorkspaceID(reference.WorkspaceID)
+	tenant, err := lifecycleaccess.NewTenantID(reference.TenantID)
 	if err != nil {
 		return "", "", err
 	}
@@ -197,5 +197,5 @@ func subjectFileIdentity(reference lifecyclecontract.SubjectFileReference) (stri
 	if filename == "." || filename == ".." || filename == string(filepath.Separator) || strings.Contains(filename, "..") {
 		return "", "", fmt.Errorf("invalid subject file reference")
 	}
-	return workspace.String(), filename, nil
+	return tenant.String(), filename, nil
 }

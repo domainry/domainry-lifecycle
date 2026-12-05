@@ -34,8 +34,8 @@ func ValidateRetentionPolicy(policy lifecyclemodel.RetentionPolicy) error {
 			return invalidLifecycleRequest(fmt.Errorf("status retention must name a status group and meet the policy minimum"))
 		}
 	}
-	if policy.WorkspaceMayReduce && (policy.Class == lifecyclemodel.RetentionClassLegalAudit || containsSensitivity(policy.Sensitivity, lifecyclemodel.SensitivityAudit) || containsSensitivity(policy.Sensitivity, lifecyclemodel.SensitivitySecurity)) {
-		return invalidLifecycleRequest(fmt.Errorf("legal, audit, and security retention cannot be reduced by a workspace"))
+	if policy.TenantMayReduce && (policy.Class == lifecyclemodel.RetentionClassLegalAudit || containsSensitivity(policy.Sensitivity, lifecyclemodel.SensitivityAudit) || containsSensitivity(policy.Sensitivity, lifecyclemodel.SensitivitySecurity)) {
+		return invalidLifecycleRequest(fmt.Errorf("legal, audit, and security retention cannot be reduced by a tenant"))
 	}
 	if policy.Class == lifecyclemodel.RetentionClassUserErase && policy.EraseBehavior == lifecyclemodel.EraseBehaviorNotEligible {
 		return invalidLifecycleRequest(fmt.Errorf("user erase policy must define delete or anonymize behavior"))
@@ -46,21 +46,21 @@ func ValidateRetentionPolicy(policy lifecyclemodel.RetentionPolicy) error {
 	return nil
 }
 
-func EffectiveWorkspaceRetention(policy lifecyclemodel.RetentionPolicy, override lifecyclemodel.WorkspaceRetentionOverride) (time.Duration, error) {
+func EffectiveTenantRetention(policy lifecyclemodel.RetentionPolicy, override lifecyclemodel.TenantRetentionOverride) (time.Duration, error) {
 	if err := ValidateRetentionPolicy(policy); err != nil {
 		return 0, err
 	}
-	if strings.TrimSpace(override.WorkspaceID) == "" || override.Retention <= 0 {
-		return 0, invalidLifecycleRequest(fmt.Errorf("workspace and positive retention are required"))
+	if strings.TrimSpace(override.TenantID) == "" || override.Retention <= 0 {
+		return 0, invalidLifecycleRequest(fmt.Errorf("tenant and positive retention are required"))
 	}
-	if override.Retention < policy.DefaultRetention && !policy.WorkspaceMayReduce {
-		return 0, invalidLifecycleRequest(fmt.Errorf("workspace retention cannot reduce policy default"))
+	if override.Retention < policy.DefaultRetention && !policy.TenantMayReduce {
+		return 0, invalidLifecycleRequest(fmt.Errorf("tenant retention cannot reduce policy default"))
 	}
-	if override.Retention > policy.DefaultRetention && !policy.WorkspaceMayExtend {
-		return 0, invalidLifecycleRequest(fmt.Errorf("workspace retention cannot extend policy default"))
+	if override.Retention > policy.DefaultRetention && !policy.TenantMayExtend {
+		return 0, invalidLifecycleRequest(fmt.Errorf("tenant retention cannot extend policy default"))
 	}
 	if override.Retention < policy.MinimumRetention {
-		return 0, invalidLifecycleRequest(fmt.Errorf("workspace retention cannot be shorter than policy minimum"))
+		return 0, invalidLifecycleRequest(fmt.Errorf("tenant retention cannot be shorter than policy minimum"))
 	}
 	return override.Retention, nil
 }
@@ -91,8 +91,8 @@ func ValidatePolicyPublication(previous *lifecyclemodel.PolicyVersion, next life
 }
 
 func ValidateCleanupJob(job lifecyclemodel.CleanupJob) error {
-	if entityid.Validate("cleanup", job.JobID) != nil || strings.TrimSpace(job.WorkspaceID) == "" || strings.TrimSpace(job.PolicyKey) == "" || strings.TrimSpace(job.PolicyVersion) == "" || strings.TrimSpace(job.RequestedBy) == "" || strings.TrimSpace(job.Reason) == "" {
-		return invalidLifecycleRequest(fmt.Errorf("cleanup identity, workspace, policy, requester, and reason are required"))
+	if entityid.Validate("cleanup", job.JobID) != nil || strings.TrimSpace(job.TenantID) == "" || strings.TrimSpace(job.PolicyKey) == "" || strings.TrimSpace(job.PolicyVersion) == "" || strings.TrimSpace(job.RequestedBy) == "" || strings.TrimSpace(job.Reason) == "" {
+		return invalidLifecycleRequest(fmt.Errorf("cleanup identity, tenant, policy, requester, and reason are required"))
 	}
 	if job.Operation != lifecyclemodel.OperationArchive && job.Operation != lifecyclemodel.OperationPurge {
 		return invalidLifecycleRequest(fmt.Errorf("cleanup operation must be archive or purge"))
@@ -104,7 +104,7 @@ func ValidateCleanupJob(job lifecyclemodel.CleanupJob) error {
 }
 
 func TransitionSubjectRequest(current, next lifecyclemodel.SubjectRequest) error {
-	if entityid.Validate("subreq", current.RequestID) != nil || next.RequestID != current.RequestID || current.WorkspaceID == "" || next.WorkspaceID != current.WorkspaceID || next.UpdatedAt.IsZero() || next.UpdatedAt.Before(current.UpdatedAt) {
+	if entityid.Validate("subreq", current.RequestID) != nil || next.RequestID != current.RequestID || current.TenantID == "" || next.TenantID != current.TenantID || next.UpdatedAt.IsZero() || next.UpdatedAt.Before(current.UpdatedAt) {
 		return invalidLifecycleRequest(fmt.Errorf("subject request identity and monotonic update are required"))
 	}
 	switch {
@@ -155,8 +155,8 @@ func EvaluateEligibility(input lifecyclemodel.EligibilityInput) (lifecyclemodel.
 	if input.Operation != lifecyclemodel.OperationArchive && input.Operation != lifecyclemodel.OperationPurge && input.Operation != lifecyclemodel.OperationErase {
 		return lifecyclemodel.EligibilityDecision{}, invalidLifecycleRequest(fmt.Errorf("unsupported lifecycle operation %q", input.Operation))
 	}
-	if strings.TrimSpace(input.Target.WorkspaceID) == "" || strings.TrimSpace(input.Target.Owner) == "" || strings.TrimSpace(input.Target.ResourceType) == "" || strings.TrimSpace(input.Target.ResourceID) == "" {
-		return lifecyclemodel.EligibilityDecision{}, invalidLifecycleRequest(fmt.Errorf("workspace, owner, resource type, and resource id are required"))
+	if strings.TrimSpace(input.Target.TenantID) == "" || strings.TrimSpace(input.Target.Owner) == "" || strings.TrimSpace(input.Target.ResourceType) == "" || strings.TrimSpace(input.Target.ResourceID) == "" {
+		return lifecyclemodel.EligibilityDecision{}, invalidLifecycleRequest(fmt.Errorf("tenant, owner, resource type, and resource id are required"))
 	}
 	if input.Now.IsZero() {
 		return lifecyclemodel.EligibilityDecision{}, invalidLifecycleRequest(fmt.Errorf("decision time is required"))
@@ -190,8 +190,8 @@ func EvaluateEligibility(input lifecyclemodel.EligibilityInput) (lifecyclemodel.
 }
 
 func ValidateLegalHold(hold lifecyclemodel.LegalHold) error {
-	if entityid.Validate("hold", hold.HoldID) != nil || strings.TrimSpace(hold.WorkspaceID) == "" || strings.TrimSpace(hold.Reason) == "" || strings.TrimSpace(hold.Authority) == "" || strings.TrimSpace(hold.AuditEvidence) == "" {
-		return invalidLifecycleRequest(fmt.Errorf("legal hold id, workspace, reason, authority, and audit evidence are required"))
+	if entityid.Validate("hold", hold.HoldID) != nil || strings.TrimSpace(hold.TenantID) == "" || strings.TrimSpace(hold.Reason) == "" || strings.TrimSpace(hold.Authority) == "" || strings.TrimSpace(hold.AuditEvidence) == "" {
+		return invalidLifecycleRequest(fmt.Errorf("legal hold id, tenant, reason, authority, and audit evidence are required"))
 	}
 	if hold.StartsAt.IsZero() || hold.ReviewAt.IsZero() {
 		return invalidLifecycleRequest(fmt.Errorf("legal hold start and review times are required"))
@@ -207,13 +207,13 @@ func LegalHoldActive(hold lifecyclemodel.LegalHold, now time.Time) bool {
 }
 
 func legalHoldApplies(hold lifecyclemodel.LegalHold, target lifecyclemodel.ResourceTarget, now time.Time) bool {
-	if hold.WorkspaceID != target.WorkspaceID || now.Before(hold.StartsAt) || (hold.EndsAt != nil && !now.Before(*hold.EndsAt)) {
+	if hold.TenantID != target.TenantID || now.Before(hold.StartsAt) || (hold.EndsAt != nil && !now.Before(*hold.EndsAt)) {
 		return false
 	}
 	return (hold.Owner == "" || hold.Owner == target.Owner) && (hold.ResourceType == "" || hold.ResourceType == target.ResourceType) && (hold.ResourceID == "" || hold.ResourceID == target.ResourceID)
 }
 
-func DefaultPolicyCatalog(workspaceID, publisher string, now time.Time) []lifecyclemodel.PolicyVersion {
+func DefaultPolicyCatalog(tenantID, publisher string, now time.Time) []lifecyclemodel.PolicyVersion {
 	day, year := 24*time.Hour, 365*24*time.Hour
 	standard, delayed, locked := lifecyclemodel.BackupBehaviorStandard, lifecyclemodel.BackupBehaviorDelayedErase, lifecyclemodel.BackupBehaviorComplianceLocked
 	deleteBehavior, anonymize, protected := lifecyclemodel.EraseBehaviorDelete, lifecyclemodel.EraseBehaviorAnonymize, lifecyclemodel.EraseBehaviorNotEligible
@@ -269,7 +269,7 @@ func DefaultPolicyCatalog(workspaceID, publisher string, now time.Time) []lifecy
 		case "report.export.v1":
 			statusRetention = map[string]time.Duration{"succeeded": year, "failed": year}
 		}
-		result = append(result, lifecyclemodel.PolicyVersion{WorkspaceID: workspaceID, Policy: lifecyclemodel.RetentionPolicy{Key: entry.key, Version: "1", Owner: entry.owner, Class: entry.class, Sensitivity: entry.sensitivity, DefaultRetention: entry.retention, MinimumRetention: entry.minimum, StatusRetention: statusRetention, ReplayWindow: replayWindow, WorkspaceMayExtend: true, LegalHoldEligible: entry.class != lifecyclemodel.RetentionClassTechnical, BackupBehavior: entry.backup, EraseBehavior: entry.erase}, Status: lifecyclemodel.PolicyStatusPublished, Revision: 1, PublishedBy: publisher, PublishedAt: now})
+		result = append(result, lifecyclemodel.PolicyVersion{TenantID: tenantID, Policy: lifecyclemodel.RetentionPolicy{Key: entry.key, Version: "1", Owner: entry.owner, Class: entry.class, Sensitivity: entry.sensitivity, DefaultRetention: entry.retention, MinimumRetention: entry.minimum, StatusRetention: statusRetention, ReplayWindow: replayWindow, TenantMayExtend: true, LegalHoldEligible: entry.class != lifecyclemodel.RetentionClassTechnical, BackupBehavior: entry.backup, EraseBehavior: entry.erase}, Status: lifecyclemodel.PolicyStatusPublished, Revision: 1, PublishedBy: publisher, PublishedAt: now})
 	}
 	return result
 }

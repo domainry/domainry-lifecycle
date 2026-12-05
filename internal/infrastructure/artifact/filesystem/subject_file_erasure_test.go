@@ -13,8 +13,8 @@ import (
 
 func TestPreparedSubjectFileErasureRetainsChangedFilesAndReplaysAbsentFile(t *testing.T) {
 	root := t.TempDir()
-	digest := sha256.Sum256([]byte("workspace-one"))
-	directory := filepath.Join(root, "workspace-"+hex.EncodeToString(digest[:16]))
+	digest := sha256.Sum256([]byte("tenant-one"))
+	directory := filepath.Join(root, "tenant-"+hex.EncodeToString(digest[:16]))
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +23,7 @@ func TestPreparedSubjectFileErasureRetainsChangedFilesAndReplaysAbsentFile(t *te
 		t.Fatal(err)
 	}
 	store := NewSubjectStore(root)
-	reference := lifecyclecontract.SubjectFileReference{WorkspaceID: "workspace-one", ObjectKey: "profile", RecordID: "one", FieldKey: "file", Reference: "/uploads/file.txt"}
+	reference := lifecyclecontract.SubjectFileReference{TenantID: "tenant-one", ObjectKey: "profile", RecordID: "one", FieldKey: "file", Reference: "/uploads/file.txt"}
 	prepared, err := store.ExportSubjectFile(t.Context(), reference)
 	if err != nil {
 		t.Fatal(err)

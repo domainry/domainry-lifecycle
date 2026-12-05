@@ -38,17 +38,17 @@ func TestLifecycleUploadStagingFilesystemFailureEdges(t *testing.T) {
 		t.Fatal("staging read-dir failure ignored")
 	}
 	reset()
-	workspace := filepath.Join(store.uploadRoot, "workspace-test")
-	if err := os.MkdirAll(workspace, 0o700); err != nil {
+	tenant := filepath.Join(store.uploadRoot, "tenant-test")
+	if err := os.MkdirAll(tenant, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(store.uploadRoot, "workspace-file"), []byte("x"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(store.uploadRoot, "tenant-file"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(workspace, ".upload-directory"), 0o700); err != nil {
+	if err := os.Mkdir(filepath.Join(tenant, ".upload-directory"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	stagePath := filepath.Join(workspace, ".upload-old")
+	stagePath := filepath.Join(tenant, ".upload-old")
 	if err := os.WriteFile(stagePath, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -57,13 +57,13 @@ func TestLifecycleUploadStagingFilesystemFailureEdges(t *testing.T) {
 		t.Fatal(err)
 	}
 	localReadDir = func(path string) ([]os.DirEntry, error) {
-		if path == workspace {
-			return nil, errors.New("workspace read")
+		if path == tenant {
+			return nil, errors.New("tenant read")
 		}
 		return originalReadDir(path)
 	}
 	if _, err := store.DeleteExpiredUploadStaging(t.Context(), now); err == nil {
-		t.Fatal("workspace read failure ignored")
+		t.Fatal("tenant read failure ignored")
 	}
 	reset()
 	localDirEntryInfo = func(os.DirEntry) (os.FileInfo, error) { return nil, errors.New("info") }
@@ -89,7 +89,7 @@ func TestLifecycleSubjectFileFilesystemFailureEdges(t *testing.T) {
 	})
 	root := t.TempDir()
 	store := NewSubjectStore(root)
-	reference := lifecyclecontract.SubjectFileReference{WorkspaceID: "workspace-a", Reference: "/uploads/file.txt"}
+	reference := lifecyclecontract.SubjectFileReference{TenantID: "tenant-a", Reference: "/uploads/file.txt"}
 	if _, err := store.ExportSubjectFile(t.Context(), lifecyclecontract.SubjectFileReference{}); err == nil {
 		t.Fatal("invalid subject export accepted")
 	}
@@ -128,10 +128,10 @@ func TestLifecycleSubjectFileFilesystemFailureEdges(t *testing.T) {
 		t.Fatal("subject abs failure ignored")
 	}
 	localAbsPath = originalAbs
-	if _, _, err := store.subjectFilePath(lifecyclecontract.SubjectFileReference{WorkspaceID: "workspace-a", Reference: "%"}); err == nil {
+	if _, _, err := store.subjectFilePath(lifecyclecontract.SubjectFileReference{TenantID: "tenant-a", Reference: "%"}); err == nil {
 		t.Fatal("invalid subject URL accepted")
 	}
-	if _, _, err := store.subjectFilePath(lifecyclecontract.SubjectFileReference{WorkspaceID: "workspace-a", Reference: ".."}); err == nil {
+	if _, _, err := store.subjectFilePath(lifecyclecontract.SubjectFileReference{TenantID: "tenant-a", Reference: ".."}); err == nil {
 		t.Fatal("parent filename accepted")
 	}
 }

@@ -28,14 +28,14 @@ func NewStore() *Store {
 	return &Store{values: map[string]sharedartifact.Artifact{}, bindings: map[string]sharedartifact.Binding{}}
 }
 
-func artifactKey(workspaceID, id string) string {
-	return strings.TrimSpace(workspaceID) + "\x00" + strings.TrimSpace(id)
+func artifactKey(tenantID, id string) string {
+	return strings.TrimSpace(tenantID) + "\x00" + strings.TrimSpace(id)
 }
 
 func (s *Store) Register(_ context.Context, value sharedartifact.Artifact) (sharedartifact.Artifact, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	key := artifactKey(value.WorkspaceID, value.ArtifactID)
+	key := artifactKey(value.TenantID, value.ArtifactID)
 	if existing, found := s.values[key]; found {
 		if sameRegistration(existing, value) {
 			return cloneArtifact(existing), false, nil
@@ -43,7 +43,7 @@ func (s *Store) Register(_ context.Context, value sharedartifact.Artifact) (shar
 		return sharedartifact.Artifact{}, false, sharedartifact.ErrIdentityConflict
 	}
 	for _, existing := range s.values {
-		if existing.WorkspaceID != value.WorkspaceID || existing.Owner != value.Owner || existing.Kind != value.Kind {
+		if existing.TenantID != value.TenantID || existing.Owner != value.Owner || existing.Kind != value.Kind {
 			continue
 		}
 		if existing.IdempotencyKey == value.IdempotencyKey || existing.StorageReference == value.StorageReference {
@@ -56,39 +56,39 @@ func (s *Store) Register(_ context.Context, value sharedartifact.Artifact) (shar
 	return cloneArtifact(value), true, nil
 }
 
-func (s *Store) ByIdempotency(_ context.Context, workspaceID, owner, kind, idempotencyKey string) (sharedartifact.Artifact, bool, error) {
+func (s *Store) ByIdempotency(_ context.Context, tenantID, owner, kind, idempotencyKey string) (sharedartifact.Artifact, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, value := range s.values {
-		if value.WorkspaceID == workspaceID && value.Owner == owner && value.Kind == kind && value.IdempotencyKey == idempotencyKey {
+		if value.TenantID == tenantID && value.Owner == owner && value.Kind == kind && value.IdempotencyKey == idempotencyKey {
 			return cloneArtifact(value), true, nil
 		}
 	}
 	return sharedartifact.Artifact{}, false, nil
 }
 
-func (s *Store) ByID(_ context.Context, workspaceID, id string) (sharedartifact.Artifact, bool, error) {
+func (s *Store) ByID(_ context.Context, tenantID, id string) (sharedartifact.Artifact, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	value, found := s.values[artifactKey(workspaceID, id)]
+	value, found := s.values[artifactKey(tenantID, id)]
 	return cloneArtifact(value), found, nil
 }
 
-func (s *Store) ByDownloadTokenHash(_ context.Context, workspaceID, tokenHash string) (sharedartifact.Artifact, bool, error) {
+func (s *Store) ByDownloadTokenHash(_ context.Context, tenantID, tokenHash string) (sharedartifact.Artifact, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, value := range s.values {
-		if value.WorkspaceID == workspaceID && value.DownloadTokenSHA256 == tokenHash {
+		if value.TenantID == tenantID && value.DownloadTokenSHA256 == tokenHash {
 			return cloneArtifact(value), true, nil
 		}
 	}
 	return sharedartifact.Artifact{}, false, nil
 }
 
-func (s *Store) Transition(_ context.Context, workspaceID, id string, expected, next sharedartifact.Status, scan sharedartifact.ScanStatus, at time.Time) (bool, error) {
+func (s *Store) Transition(_ context.Context, tenantID, id string, expected, next sharedartifact.Status, scan sharedartifact.ScanStatus, at time.Time) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	key := artifactKey(workspaceID, id)
+	key := artifactKey(tenantID, id)
 	value, found := s.values[key]
 	if !found || value.Status != expected {
 		return false, nil
@@ -101,7 +101,7 @@ func (s *Store) Transition(_ context.Context, workspaceID, id string, expected, 
 func (s *Store) Bind(_ context.Context, value sharedartifact.Binding) (sharedartifact.Binding, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, found := s.values[artifactKey(value.WorkspaceID, value.ArtifactID)]; !found {
+	if _, found := s.values[artifactKey(value.TenantID, value.ArtifactID)]; !found {
 		return sharedartifact.Binding{}, false, sharedartifact.ErrBindingConflict
 	}
 	key := bindingKey(value)
@@ -115,12 +115,12 @@ func (s *Store) Bind(_ context.Context, value sharedartifact.Binding) (sharedart
 	return cloneBinding(value), true, nil
 }
 
-func (s *Store) Bindings(_ context.Context, workspaceID, artifactID string) ([]sharedartifact.Binding, error) {
+func (s *Store) Bindings(_ context.Context, tenantID, artifactID string) ([]sharedartifact.Binding, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	result := []sharedartifact.Binding{}
 	for _, value := range s.bindings {
-		if value.WorkspaceID == workspaceID && value.ArtifactID == artifactID {
+		if value.TenantID == tenantID && value.ArtifactID == artifactID {
 			result = append(result, cloneBinding(value))
 		}
 	}
@@ -133,12 +133,12 @@ func (s *Store) Bindings(_ context.Context, workspaceID, artifactID string) ([]s
 	return result, nil
 }
 
-func (s *Store) List(_ context.Context, workspaceID string, query sharedartifact.Query) ([]sharedartifact.Artifact, error) {
+func (s *Store) List(_ context.Context, tenantID string, query sharedartifact.Query) ([]sharedartifact.Artifact, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	result := []sharedartifact.Artifact{}
 	for _, value := range s.values {
-		if workspaceID != "" && value.WorkspaceID != workspaceID {
+		if tenantID != "" && value.TenantID != tenantID {
 			continue
 		}
 		if query.Owner != "" && value.Owner != query.Owner || query.Kind != "" && value.Kind != query.Kind ||
@@ -183,7 +183,7 @@ func (s *Store) List(_ context.Context, workspaceID string, query sharedartifact
 
 func (s *Store) hasBinding(artifact sharedartifact.Artifact, query sharedartifact.BindingQuery) bool {
 	for _, value := range s.bindings {
-		if value.WorkspaceID != artifact.WorkspaceID || value.ArtifactID != artifact.ArtifactID {
+		if value.TenantID != artifact.TenantID || value.ArtifactID != artifact.ArtifactID {
 			continue
 		}
 		if query.Owner != "" && value.Owner != query.Owner || query.Kind != "" && value.Kind != query.Kind ||
@@ -199,7 +199,7 @@ func (s *Store) hasBinding(artifact sharedartifact.Artifact, query sharedartifac
 func (s *Store) Update(_ context.Context, mutation sharedartifact.Mutation) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	key := artifactKey(mutation.WorkspaceID, mutation.ArtifactID)
+	key := artifactKey(mutation.TenantID, mutation.ArtifactID)
 	value, found := s.values[key]
 	if !found || value.Owner != mutation.Owner || value.Kind != mutation.Kind || value.Status != mutation.ExpectedStatus || value.ScanStatus != mutation.ExpectedScanStatus {
 		return false, nil
@@ -245,18 +245,18 @@ func containsString(values []string, value string) bool {
 }
 
 func sameRegistration(left, right sharedartifact.Artifact) bool {
-	return left.WorkspaceID == right.WorkspaceID && left.ArtifactID == right.ArtifactID && left.Owner == right.Owner && left.Kind == right.Kind &&
+	return left.TenantID == right.TenantID && left.ArtifactID == right.ArtifactID && left.Owner == right.Owner && left.Kind == right.Kind &&
 		left.IdempotencyKey == right.IdempotencyKey && left.Filename == right.Filename && left.MediaType == right.MediaType &&
 		left.ContentSHA256 == right.ContentSHA256 && left.SizeBytes == right.SizeBytes && left.StorageReference == right.StorageReference
 }
 
 func sameBinding(left, right sharedartifact.Binding) bool {
-	return left.WorkspaceID == right.WorkspaceID && left.ArtifactID == right.ArtifactID && left.Owner == right.Owner &&
+	return left.TenantID == right.TenantID && left.ArtifactID == right.ArtifactID && left.Owner == right.Owner &&
 		left.Kind == right.Kind && left.ResourceType == right.ResourceType && left.ResourceID == right.ResourceID && left.FieldKey == right.FieldKey
 }
 
 func bindingKey(value sharedartifact.Binding) string {
-	return strings.Join([]string{value.WorkspaceID, value.ArtifactID, value.Owner, value.Kind, value.ResourceType, value.ResourceID, value.FieldKey}, "\x00")
+	return strings.Join([]string{value.TenantID, value.ArtifactID, value.Owner, value.Kind, value.ResourceType, value.ResourceID, value.FieldKey}, "\x00")
 }
 
 func cloneArtifact(value sharedartifact.Artifact) sharedartifact.Artifact {
@@ -276,10 +276,10 @@ type Content struct {
 
 func NewContent() *Content { return &Content{values: map[string][]byte{}} }
 
-func (s *Content) PutImmutable(_ context.Context, workspaceID, key string, content []byte) (lifecyclecontract.ArtifactContentInfo, error) {
+func (s *Content) PutImmutable(_ context.Context, tenantID, key string, content []byte) (lifecyclecontract.ArtifactContentInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	identity := artifactKey(workspaceID, key)
+	identity := artifactKey(tenantID, key)
 	if existing, found := s.values[identity]; found && !bytes.Equal(existing, content) {
 		return lifecyclecontract.ArtifactContentInfo{}, sharedartifact.ErrIdentityConflict
 	}
@@ -287,30 +287,30 @@ func (s *Content) PutImmutable(_ context.Context, workspaceID, key string, conte
 	return contentInfo(key, content), nil
 }
 
-func (s *Content) Open(_ context.Context, workspaceID, key string) (io.ReadCloser, error) {
+func (s *Content) Open(_ context.Context, tenantID, key string) (io.ReadCloser, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	content, found := s.values[artifactKey(workspaceID, key)]
+	content, found := s.values[artifactKey(tenantID, key)]
 	if !found {
 		return nil, lifecyclecontract.ErrArtifactContentNotFound
 	}
 	return io.NopCloser(bytes.NewReader(append([]byte(nil), content...))), nil
 }
 
-func (s *Content) Stat(_ context.Context, workspaceID, key string) (lifecyclecontract.ArtifactContentInfo, error) {
+func (s *Content) Stat(_ context.Context, tenantID, key string) (lifecyclecontract.ArtifactContentInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	content, found := s.values[artifactKey(workspaceID, key)]
+	content, found := s.values[artifactKey(tenantID, key)]
 	if !found {
 		return lifecyclecontract.ArtifactContentInfo{}, lifecyclecontract.ErrArtifactContentNotFound
 	}
 	return contentInfo(key, content), nil
 }
 
-func (s *Content) Delete(_ context.Context, workspaceID, key string) error {
+func (s *Content) Delete(_ context.Context, tenantID, key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.values, artifactKey(workspaceID, key))
+	delete(s.values, artifactKey(tenantID, key))
 	return nil
 }
 

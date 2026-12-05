@@ -27,7 +27,7 @@ func TestLifecycleDataScopeCompilesOnlyCanonicalScopeForExactPermission(t *testi
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			principal := lifecycleaccess.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "user-a", Permissions: map[string]struct{}{permission: {}}}
+			principal := lifecycleaccess.Principal{Known: true, TenantID: "tenant-a", UserID: "user-a", Permissions: map[string]struct{}{permission: {}}}
 			ctx := identityScopeTestContext(t.Context(), principal, permission, test.scope)
 			filter, err := lifecycleDataScope(ctx, principal, permission)
 			if err != nil {
@@ -42,7 +42,7 @@ func TestLifecycleDataScopeCompilesOnlyCanonicalScopeForExactPermission(t *testi
 
 func TestLifecycleDataScopeRequiresFunctionAndSameExactKeyPolicy(t *testing.T) {
 	const requested = "lifecycle.subject_requests.preview"
-	principal := lifecycleaccess.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "user-a", Permissions: map[string]struct{}{requested: {}}}
+	principal := lifecycleaccess.Principal{Known: true, TenantID: "tenant-a", UserID: "user-a", Permissions: map[string]struct{}{requested: {}}}
 
 	wrongKey := identityScopeTestContext(t.Context(), principal, "lifecycle.subject_requests.approve", identitysdk.DataScopeAll)
 	if _, err := lifecycleDataScope(wrongKey, principal, requested); err == nil {
@@ -76,12 +76,12 @@ func identityScopeTestContext(ctx context.Context, principal lifecycleaccess.Pri
 	resource, action := permission[:separator], permission[separator+1:]
 	bundle := &identitysdk.AccessBundle{
 		Subject: identitysdk.Subject{
-			WorkspaceID: identitysdk.WorkspaceID(principal.WorkspaceID), SubjectID: identitysdk.SubjectID(principal.UserID), OrgID: "org-a",
+			TenantID: identitysdk.TenantID(principal.TenantID), SubjectID: identitysdk.SubjectID(principal.UserID), OrgID: "org-a",
 			OrgScopeIDs: []string{"org-child", "org-a"}, SupportOrgScopeIDs: []string{"org-target-child", "org-target"},
 		},
 		FunctionGrants: []identitysdk.FunctionGrant{{Resource: identitysdk.ResourceType(resource), Action: identitysdk.Action(action), Effect: identitysdk.EffectAllow}},
 		DataPolicies:   []identitysdk.DataPolicy{{Key: "test-" + permission, Resource: identitysdk.ResourceType(resource), Action: identitysdk.Action(action), Effect: identitysdk.EffectAllow, DataScopes: []identitysdk.DataScope{scope}}},
 	}
-	identity := identitysdk.RequestIdentity{Principal: identitysdk.Principal{Known: true, WorkspaceID: principal.WorkspaceID, UserID: principal.UserID, AccessBundle: bundle}}
+	identity := identitysdk.RequestIdentity{Principal: identitysdk.Principal{Known: true, TenantID: principal.TenantID, UserID: principal.UserID, AccessBundle: bundle}}
 	return identitysdk.WithRequestIdentity(ctx, identity)
 }

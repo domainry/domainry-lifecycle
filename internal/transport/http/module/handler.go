@@ -108,7 +108,7 @@ func (h *lifecycleHTTPHandler) createLegalHold(w http.ResponseWriter, r *http.Re
 	}
 	principal := lifecyclePrincipal(r, lifecyclesdk.ActionLifecycleLegalHoldsCreate)
 	result, err := h.governance.CreateLegalHold(r.Context(), lifecyclemodel.LegalHold{
-		WorkspaceID: principal.WorkspaceID, Owner: input.Owner, ResourceType: input.ResourceType,
+		TenantID: principal.TenantID, Owner: input.Owner, ResourceType: input.ResourceType,
 		ResourceID: input.ResourceID, Reason: input.Reason, Authority: input.Authority,
 		StartsAt: input.StartsAt, ReviewAt: input.ReviewAt, AuditEvidence: input.AuditEvidence,
 	}, principal)
@@ -131,13 +131,13 @@ func (h *lifecycleHTTPHandler) endLegalHold(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	principal := lifecyclePrincipal(r, lifecyclesdk.ActionLifecycleLegalHoldsEnd)
-	result, err := h.governance.EndLegalHold(r.Context(), principal.WorkspaceID, strings.TrimSpace(r.PathValue("holdID")), input.Authority, input.Evidence, input.EndedAt, principal)
+	result, err := h.governance.EndLegalHold(r.Context(), principal.TenantID, strings.TrimSpace(r.PathValue("holdID")), input.Authority, input.Evidence, input.EndedAt, principal)
 	writeResult(w, result, err, http.StatusOK)
 }
 
 func (h *lifecycleHTTPHandler) cleanupPreview(w http.ResponseWriter, r *http.Request) {
 	principal := lifecyclePrincipal(r, lifecyclesdk.ActionLifecycleCleanupPreview)
-	result, err := h.governance.PreviewCleanup(r.Context(), principal.WorkspaceID, strings.TrimSpace(r.URL.Query().Get("policy_key")), principal, time.Now().UTC())
+	result, err := h.governance.PreviewCleanup(r.Context(), principal.TenantID, strings.TrimSpace(r.URL.Query().Get("policy_key")), principal, time.Now().UTC())
 	writeResult(w, result, err, http.StatusOK)
 }
 
@@ -162,7 +162,7 @@ func (h *lifecycleHTTPHandler) submitCleanupJob(w http.ResponseWriter, r *http.R
 	principal := lifecyclePrincipal(r, action)
 	ctx := submissionContext(r.Context(), key)
 	result, err := h.governance.CreateCleanupJob(ctx, lifecyclemodel.CleanupJob{
-		WorkspaceID: principal.WorkspaceID, PolicyKey: input.PolicyKey,
+		TenantID: principal.TenantID, PolicyKey: input.PolicyKey,
 		Operation: input.Operation, DryRun: input.DryRun, Reason: input.Reason,
 	}, principal)
 	writeResult(w, result, err, http.StatusAccepted)
@@ -186,7 +186,7 @@ func (h *lifecycleHTTPHandler) createSubjectRequest(w http.ResponseWriter, r *ht
 	}
 	principal := lifecyclePrincipal(r, lifecyclesdk.ActionLifecycleSubjectRequestsCreate)
 	result, err := h.governance.CreateSubjectRequest(r.Context(), lifecyclemodel.SubjectRequest{
-		WorkspaceID: principal.WorkspaceID, Kind: input.Kind, SubjectType: input.SubjectType,
+		TenantID: principal.TenantID, Kind: input.Kind, SubjectType: input.SubjectType,
 		SubjectID: input.SubjectID, Reason: input.Reason,
 	}, principal)
 	writeSubject(w, result, err, http.StatusAccepted)
@@ -207,7 +207,7 @@ func (h *lifecycleHTTPHandler) subjectRequests(w http.ResponseWriter, r *http.Re
 
 func (h *lifecycleHTTPHandler) subjectRequest(w http.ResponseWriter, r *http.Request) {
 	principal := lifecyclePrincipal(r, lifecyclesdk.ActionLifecycleSubjectRequestsRead)
-	result, err := h.governance.GetSubjectRequest(r.Context(), principal.WorkspaceID, strings.TrimSpace(r.PathValue("requestID")), principal)
+	result, err := h.governance.GetSubjectRequest(r.Context(), principal.TenantID, strings.TrimSpace(r.PathValue("requestID")), principal)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -223,31 +223,31 @@ func (h *lifecycleHTTPHandler) verifySubjectRequest(w http.ResponseWriter, r *ht
 		return
 	}
 	principal := lifecyclePrincipal(r, lifecyclesdk.ActionLifecycleSubjectRequestsVerify)
-	result, err := h.governance.VerifySubjectRequest(r.Context(), principal.WorkspaceID, strings.TrimSpace(r.PathValue("requestID")), input.SecondFactorRef, principal)
+	result, err := h.governance.VerifySubjectRequest(r.Context(), principal.TenantID, strings.TrimSpace(r.PathValue("requestID")), input.SecondFactorRef, principal)
 	writeSubject(w, result, err, http.StatusOK)
 }
 
 func (h *lifecycleHTTPHandler) previewSubjectRequest(w http.ResponseWriter, r *http.Request) {
 	principal := lifecyclePrincipal(r, lifecyclesdk.ActionLifecycleSubjectRequestsPreview)
-	result, err := h.governance.PreviewSubjectRequest(r.Context(), principal.WorkspaceID, strings.TrimSpace(r.PathValue("requestID")), principal)
+	result, err := h.governance.PreviewSubjectRequest(r.Context(), principal.TenantID, strings.TrimSpace(r.PathValue("requestID")), principal)
 	writeSubject(w, result, err, http.StatusOK)
 }
 
 func (h *lifecycleHTTPHandler) approveSubjectRequest(w http.ResponseWriter, r *http.Request) {
 	principal := lifecyclePrincipal(r, lifecyclesdk.ActionLifecycleSubjectRequestsApprove)
-	result, err := h.governance.ApproveSubjectRequest(r.Context(), principal.WorkspaceID, strings.TrimSpace(r.PathValue("requestID")), principal)
+	result, err := h.governance.ApproveSubjectRequest(r.Context(), principal.TenantID, strings.TrimSpace(r.PathValue("requestID")), principal)
 	writeSubject(w, result, err, http.StatusOK)
 }
 
 func (h *lifecycleHTTPHandler) executeSubjectRequest(w http.ResponseWriter, r *http.Request) {
 	principal := lifecyclePrincipal(r, lifecyclesdk.ActionLifecycleSubjectRequestsExecute)
-	result, err := h.governance.ExecuteSubjectRequest(r.Context(), principal.WorkspaceID, strings.TrimSpace(r.PathValue("requestID")), principal)
+	result, err := h.governance.ExecuteSubjectRequest(r.Context(), principal.TenantID, strings.TrimSpace(r.PathValue("requestID")), principal)
 	writeSubject(w, result, err, http.StatusOK)
 }
 
 func (h *lifecycleHTTPHandler) downloadSubjectExport(w http.ResponseWriter, r *http.Request) {
 	principal := lifecyclePrincipal(r, lifecyclesdk.ActionLifecycleSubjectExportsDownload)
-	result, err := h.governance.DownloadSubjectExport(r.Context(), principal.WorkspaceID, strings.TrimSpace(r.PathValue("requestID")), principal, time.Now().UTC())
+	result, err := h.governance.DownloadSubjectExport(r.Context(), principal.TenantID, strings.TrimSpace(r.PathValue("requestID")), principal, time.Now().UTC())
 	writeResult(w, map[string]any{"data": result}, err, http.StatusOK)
 }
 
@@ -270,7 +270,7 @@ func (h *lifecycleHTTPHandler) reconcileExternalErasure(w http.ResponseWriter, r
 func (h *lifecycleHTTPHandler) replayDeletions(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	principal := lifecyclePrincipal(r, lifecyclesdk.ActionLifecycleDeletionsReplay)
-	count, err := h.governance.ReplayRegisteredDeletions(r.Context(), principal.WorkspaceID, limit, principal)
+	count, err := h.governance.ReplayRegisteredDeletions(r.Context(), principal.TenantID, limit, principal)
 	writeResult(w, map[string]any{"replayed": count}, err, http.StatusOK)
 }
 
@@ -280,7 +280,7 @@ func lifecyclePrincipal(r *http.Request, actionKey string) lifecycleaccess.Princ
 	if principal.HasPermission(actionKey) {
 		permissions[actionKey] = struct{}{}
 	}
-	return lifecycleaccess.Principal{UserID: principal.UserID, WorkspaceID: principal.WorkspaceID, Known: known && principal.Known, Permissions: permissions}
+	return lifecycleaccess.Principal{UserID: principal.UserID, TenantID: principal.TenantID, Known: known && principal.Known, Permissions: permissions}
 }
 
 func writeSubject(w http.ResponseWriter, result lifecyclemodel.SubjectRequest, err error, status int) {

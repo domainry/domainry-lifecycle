@@ -11,20 +11,20 @@ import (
 	lifecyclepolicy "github.com/domainry/domainry-lifecycle/internal/domain/lifecycle/service"
 )
 
-func (s *LifecycleApplicationService) InstallDefaultPolicies(ctx context.Context, workspaceID string, principal lifecycleaccess.Principal, now time.Time) error {
+func (s *LifecycleApplicationService) InstallDefaultPolicies(ctx context.Context, tenantID string, principal lifecycleaccess.Principal, now time.Time) error {
 	if s == nil || s.policies == nil {
 		return lifecycleUnavailable(fmt.Errorf("lifecycle repository unavailable"))
 	}
 	if err := lifecycleAuthorizeSystem(principal); err != nil {
 		return err
 	}
-	if err := lifecycleaccess.ValidateWorkspaceID(workspaceID); err != nil {
+	if err := lifecycleaccess.ValidateTenantID(tenantID); err != nil {
 		return err
 	}
-	ctx = requestcontext.WithWorkspaceID(ctx, workspaceID)
+	ctx = requestcontext.WithTenantID(ctx, tenantID)
 	return s.withinTransaction(ctx, func(transactionContext context.Context) error {
-		for _, version := range lifecyclepolicy.DefaultPolicyCatalog(workspaceID, principal.UserID, now) {
-			if _, found, err := s.policies.LatestPolicy(transactionContext, workspaceID, version.Policy.Key, lifecyclepersistence.UnrestrictedDataScopeFilter()); err != nil {
+		for _, version := range lifecyclepolicy.DefaultPolicyCatalog(tenantID, principal.UserID, now) {
+			if _, found, err := s.policies.LatestPolicy(transactionContext, tenantID, version.Policy.Key, lifecyclepersistence.UnrestrictedDataScopeFilter()); err != nil {
 				return err
 			} else if found {
 				continue
@@ -33,6 +33,6 @@ func (s *LifecycleApplicationService) InstallDefaultPolicies(ctx context.Context
 				return err
 			}
 		}
-		return s.audit(transactionContext, workspaceID, "lifecycle.policy.defaults_installed", principal.UserID, workspaceID, "", map[string]any{"workspace_id": workspaceID})
+		return s.audit(transactionContext, tenantID, "lifecycle.policy.defaults_installed", principal.UserID, tenantID, "", map[string]any{"tenant_id": tenantID})
 	})
 }

@@ -35,7 +35,7 @@ func (s LifecycleStore) LifecycleTraceDetail(ctx context.Context, request monito
 	if request.ContentReference != monitoringmodel.CleanupContentReference(request.OwnerExecutionID) {
 		return monitoringcontract.TraceDetail{}, lifecycleTraceDetailError(monitoringcontract.TraceDetailErrorNotFound, nil)
 	}
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.renderer, "_lifecycle_cleanup_jobs", principal.WorkspaceID).
+	statement, args, err := query.NewTenantSelectBuilder(s.renderer, "_lifecycle_cleanup_jobs", principal.TenantID).
 		Columns("status", "fencing_token", "created_at", "terminal_at", "updated_at", "payload_json").
 		Where(query.Equal("job_id", request.OwnerExecutionID)).Limit(1).Build()
 	if err != nil {
@@ -115,7 +115,7 @@ func lifecycleTraceDetailSection(key, label string, value any) (monitoringcontra
 	return monitoringcontract.TraceDetailSection{
 		Key: key, Label: label, MediaType: monitoringcontract.TraceDetailMediaTypeJSON, Content: payload,
 		PayloadSHA256: hex.EncodeToString(digest[:]), OriginalBytes: originalBytes, Truncated: truncated,
-		RedactionLabels: []string{"workspace_identity", "actor_identity", "organization_identity", "job_identity", "policy_identity", "operation_identity", "reason", "checkpoint", "error_message", "runtime_trace_context", "lease", "fencing"},
+		RedactionLabels: []string{"tenant_identity", "actor_identity", "organization_identity", "job_identity", "policy_identity", "operation_identity", "reason", "checkpoint", "error_message", "runtime_trace_context", "lease", "fencing"},
 	}, nil
 }
 

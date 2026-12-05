@@ -18,8 +18,8 @@ import (
 	lifecyclepolicy "github.com/domainry/domainry-lifecycle/internal/domain/lifecycle/service"
 )
 
-func (s *LifecycleApplicationService) policyExecutor(ctx context.Context, workspaceID, policyKey string, filter lifecyclepersistence.DataScopeFilter) (lifecyclemodel.PolicyVersion, lifecyclecontract.OwnerLifecycleExecutor, error) {
-	version, found, err := s.policies.LatestPolicy(ctx, workspaceID, policyKey, filter)
+func (s *LifecycleApplicationService) policyExecutor(ctx context.Context, tenantID, policyKey string, filter lifecyclepersistence.DataScopeFilter) (lifecyclemodel.PolicyVersion, lifecyclecontract.OwnerLifecycleExecutor, error) {
+	version, found, err := s.policies.LatestPolicy(ctx, tenantID, policyKey, filter)
 	if err != nil || !found {
 		return lifecyclemodel.PolicyVersion{}, nil, lifecycleNotFound(fmt.Errorf("lifecycle policy not found: %s", policyKey))
 	}
@@ -30,8 +30,8 @@ func (s *LifecycleApplicationService) policyExecutor(ctx context.Context, worksp
 	return version, executor, nil
 }
 
-func (s *LifecycleApplicationService) subjectRequest(ctx context.Context, workspaceID, requestID string, filter lifecyclepersistence.DataScopeFilter) (lifecyclemodel.SubjectRequest, error) {
-	request, found, err := s.subjectRequests.GetSubjectRequest(ctx, workspaceID, requestID, filter)
+func (s *LifecycleApplicationService) subjectRequest(ctx context.Context, tenantID, requestID string, filter lifecyclepersistence.DataScopeFilter) (lifecyclemodel.SubjectRequest, error) {
+	request, found, err := s.subjectRequests.GetSubjectRequest(ctx, tenantID, requestID, filter)
 	if err != nil {
 		return lifecyclemodel.SubjectRequest{}, err
 	}
@@ -47,7 +47,7 @@ func subjectExecutionStepKey(owner, operation string) string {
 
 func (s *LifecycleApplicationService) saveSubjectExecutionStep(ctx context.Context, request lifecyclemodel.SubjectRequest, owner, operation string, payload json.RawMessage, completedAt time.Time) error {
 	return s.subjectRequests.SaveSubjectExecutionStep(ctx, lifecyclemodel.SubjectExecutionStep{
-		WorkspaceID: request.WorkspaceID, RequestID: request.RequestID, Owner: strings.TrimSpace(owner),
+		TenantID: request.TenantID, RequestID: request.RequestID, Owner: strings.TrimSpace(owner),
 		Operation: strings.TrimSpace(operation), Payload: append(json.RawMessage(nil), payload...), CompletedAt: completedAt,
 	})
 }
@@ -58,7 +58,7 @@ func (s *LifecycleApplicationService) transitionSubject(ctx context.Context, cur
 
 func (s *LifecycleApplicationService) transitionSubjectWith(ctx context.Context, current, next lifecyclemodel.SubjectRequest, actor, event string, filter lifecyclepersistence.DataScopeFilter, before func(context.Context) error) (lifecyclemodel.SubjectRequest, error) {
 	err := s.withinTransaction(ctx, func(transactionContext context.Context) error {
-		persisted, found, err := s.subjectRequests.GetSubjectRequest(transactionContext, next.WorkspaceID, next.RequestID, filter)
+		persisted, found, err := s.subjectRequests.GetSubjectRequest(transactionContext, next.TenantID, next.RequestID, filter)
 		if err != nil {
 			return err
 		}
@@ -76,7 +76,7 @@ func (s *LifecycleApplicationService) transitionSubjectWith(ctx context.Context,
 		if err := s.subjectRequests.TransitionSubjectRequest(transactionContext, persisted, next, filter); err != nil {
 			return err
 		}
-		return s.audit(transactionContext, next.WorkspaceID, event, actor, next.RequestID, "", next)
+		return s.audit(transactionContext, next.TenantID, event, actor, next.RequestID, "", next)
 	})
 	return next, err
 }
@@ -91,7 +91,7 @@ func (s *LifecycleApplicationService) failCleanup(ctx context.Context, job lifec
 	return job, cause
 }
 
-func (s *LifecycleApplicationService) audit(ctx context.Context, workspaceID, event, actor, resourceID, policyKey string, payload any) error {
+func (s *LifecycleApplicationService) audit(ctx context.Context, tenantID, event, actor, resourceID, policyKey string, payload any) error {
 	if s == nil || s.compliance == nil {
 		return lifecycleUnavailable(fmt.Errorf("lifecycle shared Audit appender is unavailable"))
 	}
@@ -107,7 +107,7 @@ func (s *LifecycleApplicationService) audit(ctx context.Context, workspaceID, ev
 		OperationID: lifecycleAuditOperationID(ctx, payload), OwnerRunID: lifecycleAuditOwnerRunID(payload),
 		Family: auditcontract.EventFamilyLifecycleCompliance, Event: event, ObjectKey: descriptor.objectKey, RecordID: strings.TrimSpace(resourceID),
 		Actor: auditcontract.Actor{
-			WorkspaceID: strings.TrimSpace(workspaceID), SubjectID: strings.TrimSpace(actor),
+			TenantID: strings.TrimSpace(tenantID), SubjectID: strings.TrimSpace(actor),
 			RequestID: requestcontext.RequestID(ctx),
 		},
 		Summary: descriptor.summary, Metadata: metadata, After: lifecycleAuditAfter(payload),
@@ -197,7 +197,7 @@ func lifecycleAuditAfter(payload any) map[string]any {
 }
 
 func lifecycleAuthorize(principal lifecycleaccess.Principal, permission string) error {
-	if _, err := lifecycleaccess.NewWorkspaceID(principal.WorkspaceID); !principal.Known || err != nil || !principal.HasPermission(permission) {
+	if _, err := lifecycleaccess.NewTenantID(principal.TenantID); !principal.Known || err != nil || !principal.HasPermission(permission) {
 		return lifecycleForbidden(fmt.Errorf("auth.permission_denied"))
 	}
 	return nil
@@ -211,7 +211,7 @@ func lifecycleDataScope(ctx context.Context, principal lifecycleaccess.Principal
 		return lifecyclepersistence.DataScopeFilter{}, err
 	}
 	identityPrincipal, known := identitysdk.PrincipalFromContext(ctx)
-	if !known || !identityPrincipal.Known || identityPrincipal.UserID != principal.UserID || identityPrincipal.WorkspaceID != principal.WorkspaceID || !identityPrincipal.HasPermission(permission) || identityPrincipal.AccessBundle == nil {
+	if !known || !identityPrincipal.Known || identityPrincipal.UserID != principal.UserID || identityPrincipal.TenantID != principal.TenantID || !identityPrincipal.HasPermission(permission) || identityPrincipal.AccessBundle == nil {
 		return lifecyclepersistence.DataScopeFilter{}, lifecycleForbidden(fmt.Errorf("auth.permission_denied"))
 	}
 	separator := strings.LastIndex(permission, ".")
@@ -219,7 +219,7 @@ func lifecycleDataScope(ctx context.Context, principal lifecycleaccess.Principal
 		return lifecyclepersistence.DataScopeFilter{}, lifecycleForbidden(fmt.Errorf("auth.permission_denied"))
 	}
 	bundle := identityPrincipal.AccessBundle
-	if strings.TrimSpace(string(bundle.Subject.WorkspaceID)) != strings.TrimSpace(principal.WorkspaceID) || strings.TrimSpace(string(bundle.Subject.SubjectID)) != strings.TrimSpace(principal.UserID) {
+	if strings.TrimSpace(string(bundle.Subject.TenantID)) != strings.TrimSpace(principal.TenantID) || strings.TrimSpace(string(bundle.Subject.SubjectID)) != strings.TrimSpace(principal.UserID) {
 		return lifecyclepersistence.DataScopeFilter{}, lifecycleForbidden(fmt.Errorf("auth.permission_denied"))
 	}
 	filter := lifecyclepersistence.DataScopeFilter{SubjectOrgID: bundle.Subject.OrgID}
@@ -258,28 +258,28 @@ func lifecycleDataScope(ctx context.Context, principal lifecycleaccess.Principal
 	return filter.Normalized(), nil
 }
 
-func lifecycleWorkspaceDataScope(ctx context.Context, principal lifecycleaccess.Principal, workspaceID, permission string) (lifecyclepersistence.DataScopeFilter, error) {
-	if strings.TrimSpace(principal.WorkspaceID) != strings.TrimSpace(workspaceID) {
-		return lifecyclepersistence.DataScopeFilter{}, lifecycleForbidden(fmt.Errorf("lifecycle workspace scope mismatch"))
+func lifecycleTenantDataScope(ctx context.Context, principal lifecycleaccess.Principal, tenantID, permission string) (lifecyclepersistence.DataScopeFilter, error) {
+	if strings.TrimSpace(principal.TenantID) != strings.TrimSpace(tenantID) {
+		return lifecyclepersistence.DataScopeFilter{}, lifecycleForbidden(fmt.Errorf("lifecycle tenant scope mismatch"))
 	}
 	return lifecycleDataScope(ctx, principal, permission)
 }
 
-func lifecycleCreationDataScope(ctx context.Context, principal lifecycleaccess.Principal, workspaceID, permission string) (lifecyclepersistence.DataScopeFilter, error) {
-	filter, err := lifecycleWorkspaceDataScope(ctx, principal, workspaceID, permission)
+func lifecycleCreationDataScope(ctx context.Context, principal lifecycleaccess.Principal, tenantID, permission string) (lifecyclepersistence.DataScopeFilter, error) {
+	filter, err := lifecycleTenantDataScope(ctx, principal, tenantID, permission)
 	if err != nil || !filter.Allows(principal.UserID, filter.SubjectOrgID) {
 		return lifecyclepersistence.DataScopeFilter{}, lifecycleForbidden(fmt.Errorf("auth.permission_denied"))
 	}
 	return filter, nil
 }
 
-func lifecycleWorkspaceOrSystemDataScope(ctx context.Context, principal lifecycleaccess.Principal, workspaceID, permission string) (lifecyclepersistence.DataScopeFilter, error) {
+func lifecycleTenantOrSystemDataScope(ctx context.Context, principal lifecycleaccess.Principal, tenantID, permission string) (lifecyclepersistence.DataScopeFilter, error) {
 	if principal.Known {
 		if _, err := lifecycleaccess.NewSystemCommandScope(principal.SystemScope); err == nil {
 			return lifecyclepersistence.UnrestrictedDataScopeFilter(), nil
 		}
 	}
-	return lifecycleWorkspaceDataScope(ctx, principal, workspaceID, permission)
+	return lifecycleTenantDataScope(ctx, principal, tenantID, permission)
 }
 
 func lifecycleAuthorizeSystem(principal lifecycleaccess.Principal) error {

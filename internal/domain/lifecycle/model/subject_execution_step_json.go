@@ -6,7 +6,7 @@ import (
 )
 
 type subjectExecutionStepJSON struct {
-	WorkspaceID string          `json:"workspace_id"`
+	TenantID    string          `json:"tenant_id"`
 	RequestID   string          `json:"request_id"`
 	Owner       string          `json:"owner"`
 	Operation   string          `json:"operation"`
@@ -20,7 +20,7 @@ func (value SubjectExecutionStep) MarshalJSON() ([]byte, error) {
 		completedAt = value.CompletedAt.UTC().UnixMilli()
 	}
 	return json.Marshal(subjectExecutionStepJSON{
-		WorkspaceID: value.WorkspaceID, RequestID: value.RequestID, Owner: value.Owner,
+		TenantID: value.TenantID, RequestID: value.RequestID, Owner: value.Owner,
 		Operation: value.Operation, Payload: value.Payload, CompletedAt: completedAt,
 	})
 }
@@ -35,7 +35,7 @@ func (value *SubjectExecutionStep) UnmarshalJSON(raw []byte) error {
 		completedAt = time.UnixMilli(stored.CompletedAt).UTC()
 	}
 	*value = SubjectExecutionStep{
-		WorkspaceID: stored.WorkspaceID, RequestID: stored.RequestID, Owner: stored.Owner,
+		TenantID: stored.TenantID, RequestID: stored.RequestID, Owner: stored.Owner,
 		Operation: stored.Operation, Payload: stored.Payload, CompletedAt: completedAt,
 	}
 	return nil

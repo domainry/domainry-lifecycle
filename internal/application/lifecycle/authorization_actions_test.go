@@ -55,7 +55,7 @@ func TestAuthorizationActionsFreezeAsOneExactManifest(t *testing.T) {
 
 func TestOperationsActionsRequireSystemScopeInsteadOfRolePermission(t *testing.T) {
 	rolePrincipal := lifecycleaccess.Principal{
-		Known: true, WorkspaceID: "workspace-a", UserID: "operator-a",
+		Known: true, TenantID: "tenant-a", UserID: "operator-a",
 		Permissions: map[string]struct{}{lifecyclesdk.ActionLifecycleCleanupJobsProcess: {}},
 	}
 	if err := lifecycleAuthorizeSystem(rolePrincipal); err == nil {

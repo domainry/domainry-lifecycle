@@ -14,12 +14,12 @@ type cleanupInspectionRepository struct {
 }
 
 func (r *cleanupInspectionRepository) SaveCleanupJob(_ context.Context, job lifecyclemodel.CleanupJob) error {
-	r.jobs[job.WorkspaceID+":"+job.JobID] = job
+	r.jobs[job.TenantID+":"+job.JobID] = job
 	return nil
 }
 
-func (r *cleanupInspectionRepository) GetCleanupJob(_ context.Context, workspaceID, jobID string) (lifecyclemodel.CleanupJob, bool, error) {
-	job, found := r.jobs[workspaceID+":"+jobID]
+func (r *cleanupInspectionRepository) GetCleanupJob(_ context.Context, tenantID, jobID string) (lifecyclemodel.CleanupJob, bool, error) {
+	job, found := r.jobs[tenantID+":"+jobID]
 	return job, found, nil
 }
 
@@ -37,26 +37,26 @@ func (*cleanupInspectionRepository) UpdateCleanupJob(context.Context, lifecyclem
 
 func TestInspectCleanupJobReadsCurrentOwnerStateWithoutMutation(t *testing.T) {
 	repository := &cleanupInspectionRepository{jobs: map[string]lifecyclemodel.CleanupJob{
-		"workspace-a:job-1": {JobID: "job-1", WorkspaceID: "workspace-a", Status: lifecyclemodel.CleanupStatusRunning, Scanned: 10},
+		"tenant-a:job-1": {JobID: "job-1", TenantID: "tenant-a", Status: lifecyclemodel.CleanupStatusRunning, Scanned: 10},
 	}}
 	service := &LifecycleApplicationService{cleanupJobs: repository}
 	system := lifecycleaccess.NewSystemPrincipal("runtime-lifecycle-http", lifecycleaccess.NewSystemScope(lifecycleaccess.SystemScopeGlobal, "inspect cleanup replay readiness"))
 
-	job, err := service.InspectCleanupJob(t.Context(), "workspace-a", "job-1", system)
+	job, err := service.InspectCleanupJob(t.Context(), "tenant-a", "job-1", system)
 	if err != nil || job.Scanned != 10 {
 		t.Fatalf("first inspection job=%#v err=%v", job, err)
 	}
-	current := repository.jobs["workspace-a:job-1"]
+	current := repository.jobs["tenant-a:job-1"]
 	current.Scanned = 25
-	repository.jobs["workspace-a:job-1"] = current
-	job, err = service.InspectCleanupJob(t.Context(), "workspace-a", "job-1", system)
+	repository.jobs["tenant-a:job-1"] = current
+	job, err = service.InspectCleanupJob(t.Context(), "tenant-a", "job-1", system)
 	if err != nil || job.Scanned != 25 {
 		t.Fatalf("current inspection job=%#v err=%v", job, err)
 	}
-	if _, err := service.InspectCleanupJob(t.Context(), "workspace-a", "job-1", lifecycleaccess.Principal{Known: true}); err == nil {
+	if _, err := service.InspectCleanupJob(t.Context(), "tenant-a", "job-1", lifecycleaccess.Principal{Known: true}); err == nil {
 		t.Fatal("non-system cleanup inspection was authorized")
 	}
-	if _, err := service.InspectCleanupJob(t.Context(), "workspace-a", "missing", system); err == nil {
+	if _, err := service.InspectCleanupJob(t.Context(), "tenant-a", "missing", system); err == nil {
 		t.Fatal("missing cleanup job was returned as ready")
 	}
 }

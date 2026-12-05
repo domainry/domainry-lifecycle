@@ -25,12 +25,12 @@ func TestUploadCleanupTransitionsTerminalBeforeDeleteAndRetries(t *testing.T) {
 	)
 	createdAt := time.Date(2026, 9, 22, 12, 0, 0, 0, time.UTC)
 	raw := []byte("upload content")
-	info, err := content.PutImmutable(t.Context(), "workspace-a", "upload.bin", raw)
+	info, err := content.PutImmutable(t.Context(), "tenant-a", "upload.bin", raw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = store.RegisterUpload(t.Context(), lifecyclecontract.UploadArtifact{
-		ArtifactID: "upload-a", WorkspaceID: "workspace-a", ObjectKey: "document", FieldKey: "file",
+		ArtifactID: "upload-a", TenantID: "tenant-a", ObjectKey: "document", FieldKey: "file",
 		Filename: info.Reference, ContentType: "application/octet-stream", SHA256: info.SHA256, Size: info.Size, CreatedAt: createdAt,
 	}); err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func TestUploadCleanupTransitionsTerminalBeforeDeleteAndRetries(t *testing.T) {
 	if _, err = store.ReconcileUploadArtifacts(t.Context(), scope, now, 10); !errors.Is(err, observer.deleteErr) {
 		t.Fatalf("first cleanup err=%v", err)
 	}
-	persisted, found, err := artifacts.ByID(t.Context(), "workspace-a", "upload-a")
+	persisted, found, err := artifacts.ByID(t.Context(), "tenant-a", "upload-a")
 	if err != nil || !found || persisted.Status != sharedartifact.StatusExpired || len(observer.statuses) != 1 || observer.statuses[0] != sharedartifact.StatusExpired {
 		t.Fatalf("failed cleanup artifact=%#v found=%v delete statuses=%v err=%v", persisted, found, observer.statuses, err)
 	}
@@ -49,11 +49,11 @@ func TestUploadCleanupTransitionsTerminalBeforeDeleteAndRetries(t *testing.T) {
 	if err != nil || result.Deleted != 1 {
 		t.Fatalf("retry result=%#v err=%v", result, err)
 	}
-	persisted, found, err = artifacts.ByID(t.Context(), "workspace-a", "upload-a")
+	persisted, found, err = artifacts.ByID(t.Context(), "tenant-a", "upload-a")
 	if err != nil || !found || persisted.Status != sharedartifact.StatusDeleted {
 		t.Fatalf("deleted artifact=%#v found=%v err=%v", persisted, found, err)
 	}
-	if _, err = content.Stat(t.Context(), "workspace-a", info.Reference); !errors.Is(err, lifecyclecontract.ErrArtifactContentNotFound) {
+	if _, err = content.Stat(t.Context(), "tenant-a", info.Reference); !errors.Is(err, lifecyclecontract.ErrArtifactContentNotFound) {
 		t.Fatalf("content remains: %v", err)
 	}
 	result, err = store.ReconcileUploadArtifacts(t.Context(), scope, now.Add(2*time.Minute), 10)
@@ -70,18 +70,18 @@ func TestSubjectFileErasureCommitsTerminalArtifactBeforeBlobDelete(t *testing.T)
 	register := NewFileArtifactStore(host, persistenceUploadFields{}, "", WithArtifactContentStore(observer))
 	createdAt := time.Date(2026, 9, 22, 12, 0, 0, 0, time.UTC)
 	raw := []byte("subject upload content")
-	info, err := content.PutImmutable(t.Context(), "workspace-a", "subject.pdf", raw)
+	info, err := content.PutImmutable(t.Context(), "tenant-a", "subject.pdf", raw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = register.RegisterUpload(t.Context(), lifecyclecontract.UploadArtifact{
-		ArtifactID: "subject-upload", WorkspaceID: "workspace-a", ObjectKey: "document", FieldKey: "file",
+		ArtifactID: "subject-upload", TenantID: "tenant-a", ObjectKey: "document", FieldKey: "file",
 		Filename: info.Reference, ContentType: "application/pdf", SHA256: info.SHA256, Size: info.Size, CreatedAt: createdAt,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	files := NewSubjectArtifactStore(host, "", observer)
-	reference := lifecyclecontract.SubjectFileReference{WorkspaceID: "workspace-a", Reference: "/uploads/subject.pdf"}
+	reference := lifecyclecontract.SubjectFileReference{TenantID: "tenant-a", Reference: "/uploads/subject.pdf"}
 	expected, err := files.ExportSubjectFile(t.Context(), reference)
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestSubjectFileErasureCommitsTerminalArtifactBeforeBlobDelete(t *testing.T)
 	if _, err = files.DeleteSubjectFileVersion(t.Context(), reference, expected); !errors.Is(err, observer.deleteErr) {
 		t.Fatalf("first erasure err=%v", err)
 	}
-	persisted, found, err := artifacts.ByID(t.Context(), "workspace-a", "subject-upload")
+	persisted, found, err := artifacts.ByID(t.Context(), "tenant-a", "subject-upload")
 	if err != nil || !found || persisted.Status != sharedartifact.StatusExpired || observer.statuses[0] != sharedartifact.StatusExpired {
 		t.Fatalf("failed erasure artifact=%#v found=%v delete statuses=%v err=%v", persisted, found, observer.statuses, err)
 	}
@@ -98,7 +98,7 @@ func TestSubjectFileErasureCommitsTerminalArtifactBeforeBlobDelete(t *testing.T)
 	if _, err = files.DeleteSubjectFileVersion(t.Context(), reference, expected); err != nil {
 		t.Fatal(err)
 	}
-	persisted, found, err = artifacts.ByID(t.Context(), "workspace-a", "subject-upload")
+	persisted, found, err = artifacts.ByID(t.Context(), "tenant-a", "subject-upload")
 	if err != nil || !found || persisted.Status != sharedartifact.StatusDeleted {
 		t.Fatalf("erased artifact=%#v found=%v err=%v", persisted, found, err)
 	}
@@ -113,41 +113,41 @@ func TestLifecycleArchiveRequiresReadableUnchangedContent(t *testing.T) {
 	ctx := t.Context()
 	content := artifactfixture.NewContent()
 	writer := NewArchiveWriter(subjectArtifactCleanupHost{artifacts: artifactfixture.NewStore(), content: content})
-	job := lifecyclemodel.CleanupJob{JobID: "job-a", WorkspaceID: "workspace-a", RequestedBy: "operator-a", UpdatedAt: time.Now()}
+	job := lifecyclemodel.CleanupJob{JobID: "job-a", TenantID: "tenant-a", RequestedBy: "operator-a", UpdatedAt: time.Now()}
 	policy := lifecyclemodel.PolicyVersion{Policy: lifecyclemodel.RetentionPolicy{Key: "audit.evidence.v1", Version: "1"}}
 	const table, record = "_audit_events", "event-a"
 	payload := []byte(`{"id":"event-a"}`)
 	if created, err := writer.ArchivePayload(ctx, "audit", job, policy, table, record, payload); err != nil || !created {
 		t.Fatalf("create archive: created=%v err=%v", created, err)
 	}
-	if archived, err := writer.Archived(ctx, job.WorkspaceID, table, record, policy.Policy.Key); err != nil || !archived {
+	if archived, err := writer.Archived(ctx, job.TenantID, table, record, policy.Policy.Key); err != nil || !archived {
 		t.Fatalf("valid archive: archived=%v err=%v", archived, err)
 	}
-	reference := archiveArtifactID(job.WorkspaceID, table, record, policy.Policy.Key)
-	if err := content.Delete(ctx, job.WorkspaceID, reference); err != nil {
+	reference := archiveArtifactID(job.TenantID, table, record, policy.Policy.Key)
+	if err := content.Delete(ctx, job.TenantID, reference); err != nil {
 		t.Fatal(err)
 	}
-	if archived, err := writer.Archived(ctx, job.WorkspaceID, table, record, policy.Policy.Key); archived || !errors.Is(err, lifecyclecontract.ErrArtifactContentNotFound) {
+	if archived, err := writer.Archived(ctx, job.TenantID, table, record, policy.Policy.Key); archived || !errors.Is(err, lifecyclecontract.ErrArtifactContentNotFound) {
 		t.Errorf("missing archive: archived=%v err=%v", archived, err)
 	}
 	for _, changed := range [][]byte{[]byte(`{"id":"event-b"}`), append(append([]byte(nil), payload...), '\n'), payload[:len(payload)-1]} {
-		if err := content.Delete(ctx, job.WorkspaceID, reference); err != nil {
+		if err := content.Delete(ctx, job.TenantID, reference); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := content.PutImmutable(ctx, job.WorkspaceID, reference, changed); err != nil {
+		if _, err := content.PutImmutable(ctx, job.TenantID, reference, changed); err != nil {
 			t.Fatal(err)
 		}
-		if archived, err := writer.Archived(ctx, job.WorkspaceID, table, record, policy.Policy.Key); archived || err == nil {
+		if archived, err := writer.Archived(ctx, job.TenantID, table, record, policy.Policy.Key); archived || err == nil {
 			t.Errorf("changed archive (%d bytes): archived=%v err=%v", len(changed), archived, err)
 		}
 	}
-	if err := content.Delete(ctx, job.WorkspaceID, reference); err != nil {
+	if err := content.Delete(ctx, job.TenantID, reference); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := content.PutImmutable(ctx, job.WorkspaceID, reference, payload); err != nil {
+	if _, err := content.PutImmutable(ctx, job.TenantID, reference, payload); err != nil {
 		t.Fatal(err)
 	}
-	if archived, err := writer.Archived(ctx, job.WorkspaceID, table, record, policy.Policy.Key); err != nil || !archived {
+	if archived, err := writer.Archived(ctx, job.TenantID, table, record, policy.Policy.Key); err != nil || !archived {
 		t.Fatalf("archive readable again: archived=%v err=%v", archived, err)
 	}
 }
@@ -158,13 +158,13 @@ func TestLifecycleArchiveRegistrationFailureDeletesUnreferencedBlob(t *testing.T
 	registerErr := errors.New("archive registration failed")
 	host := subjectArtifactCleanupHost{artifacts: &failingLifecycleArtifactStore{ManagedStore: base, err: registerErr}, content: content}
 	writer := NewArchiveWriter(host)
-	job := lifecyclemodel.CleanupJob{JobID: "job-a", WorkspaceID: "workspace-a", RequestedBy: "operator-a", UpdatedAt: time.Date(2026, 9, 23, 17, 0, 0, 0, time.UTC)}
+	job := lifecyclemodel.CleanupJob{JobID: "job-a", TenantID: "tenant-a", RequestedBy: "operator-a", UpdatedAt: time.Date(2026, 9, 23, 17, 0, 0, 0, time.UTC)}
 	policy := lifecyclemodel.PolicyVersion{Policy: lifecyclemodel.RetentionPolicy{Key: "records", Version: "1"}}
 	if _, err := writer.ArchivePayload(t.Context(), "record", job, policy, "records", "record-a", []byte(`{"id":"record-a"}`)); !errors.Is(err, registerErr) {
 		t.Fatalf("archive err=%v", err)
 	}
-	artifactID := archiveArtifactID(job.WorkspaceID, "records", "record-a", policy.Policy.Key)
-	if _, err := content.Stat(t.Context(), job.WorkspaceID, artifactID); !errors.Is(err, lifecyclecontract.ErrArtifactContentNotFound) {
+	artifactID := archiveArtifactID(job.TenantID, "records", "record-a", policy.Policy.Key)
+	if _, err := content.Stat(t.Context(), job.TenantID, artifactID); !errors.Is(err, lifecyclecontract.ErrArtifactContentNotFound) {
 		t.Fatalf("unregistered archive content remains: %v", err)
 	}
 }
@@ -205,16 +205,16 @@ type uploadCleanupObservedContent struct {
 	statuses  []sharedartifact.Status
 }
 
-func (s *uploadCleanupObservedContent) Open(ctx context.Context, workspaceID, reference string) (io.ReadCloser, error) {
-	return s.delegate.Open(ctx, workspaceID, reference)
+func (s *uploadCleanupObservedContent) Open(ctx context.Context, tenantID, reference string) (io.ReadCloser, error) {
+	return s.delegate.Open(ctx, tenantID, reference)
 }
 
-func (s *uploadCleanupObservedContent) Stat(ctx context.Context, workspaceID, reference string) (sharedartifact.ContentInfo, error) {
-	return s.delegate.Stat(ctx, workspaceID, reference)
+func (s *uploadCleanupObservedContent) Stat(ctx context.Context, tenantID, reference string) (sharedartifact.ContentInfo, error) {
+	return s.delegate.Stat(ctx, tenantID, reference)
 }
 
-func (s *uploadCleanupObservedContent) Delete(ctx context.Context, workspaceID, reference string) error {
-	values, err := s.artifacts.List(ctx, workspaceID, sharedartifact.Query{Owner: sharedartifact.OwnerUploads, Kind: "file", StorageReference: reference, Limit: 1})
+func (s *uploadCleanupObservedContent) Delete(ctx context.Context, tenantID, reference string) error {
+	values, err := s.artifacts.List(ctx, tenantID, sharedartifact.Query{Owner: sharedartifact.OwnerUploads, Kind: "file", StorageReference: reference, Limit: 1})
 	if err != nil {
 		return err
 	}
@@ -224,5 +224,5 @@ func (s *uploadCleanupObservedContent) Delete(ctx context.Context, workspaceID, 
 	if s.deleteErr != nil {
 		return s.deleteErr
 	}
-	return s.delegate.Delete(ctx, workspaceID, reference)
+	return s.delegate.Delete(ctx, tenantID, reference)
 }

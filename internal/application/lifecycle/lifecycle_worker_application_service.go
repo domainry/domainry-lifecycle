@@ -22,7 +22,7 @@ func (s *LifecycleApplicationService) ProcessRunnableCleanupJobs(ctx context.Con
 	}
 	processed := 0
 	for _, job := range jobs {
-		if _, err := s.ProcessCleanupJob(ctx, job.WorkspaceID, job.JobID, leaseOwner, 2*time.Minute, batchSize, now, principal); err != nil {
+		if _, err := s.ProcessCleanupJob(ctx, job.TenantID, job.JobID, leaseOwner, 2*time.Minute, batchSize, now, principal); err != nil {
 			return processed, err
 		}
 		processed++
@@ -30,22 +30,22 @@ func (s *LifecycleApplicationService) ProcessRunnableCleanupJobs(ctx context.Con
 	return processed, nil
 }
 
-// ReplayRegisteredDeletions is a restore gate: a restored workspace must run
+// ReplayRegisteredDeletions is a restore gate: a restored tenant must run
 // its durable deletion registry before it can be exposed for normal traffic.
-func (s *LifecycleApplicationService) ReplayRegisteredDeletions(ctx context.Context, workspaceID string, limit int, principal lifecycleaccess.Principal) (int, error) {
-	filter, err := lifecycleWorkspaceOrSystemDataScope(ctx, principal, workspaceID, lifecyclesdk.ActionLifecycleDeletionsReplay)
+func (s *LifecycleApplicationService) ReplayRegisteredDeletions(ctx context.Context, tenantID string, limit int, principal lifecycleaccess.Principal) (int, error) {
+	filter, err := lifecycleTenantOrSystemDataScope(ctx, principal, tenantID, lifecyclesdk.ActionLifecycleDeletionsReplay)
 	if err != nil {
 		return 0, err
 	}
-	ctx = requestcontext.WithWorkspaceID(ctx, workspaceID)
-	registrations, err := s.subjectRequests.ListPendingDeletionRegistrations(ctx, workspaceID, limit, filter)
+	ctx = requestcontext.WithTenantID(ctx, tenantID)
+	registrations, err := s.subjectRequests.ListPendingDeletionRegistrations(ctx, tenantID, limit, filter)
 	if err != nil {
 		return 0, err
 	}
 	// The restore gate keeps traffic closed. Validate holds for the full batch
 	// before starting source-owned transactions or external file effects.
 	for _, registration := range registrations {
-		holds, err := s.legalHolds.ActiveLegalHolds(ctx, lifecyclemodel.ResourceTarget{WorkspaceID: workspaceID, ResourceType: "data_subject", ResourceID: registration.ResolvedIdentity}, time.Now().UTC())
+		holds, err := s.legalHolds.ActiveLegalHolds(ctx, lifecyclemodel.ResourceTarget{TenantID: tenantID, ResourceType: "data_subject", ResourceID: registration.ResolvedIdentity}, time.Now().UTC())
 		if err != nil {
 			return 0, err
 		}
@@ -55,7 +55,7 @@ func (s *LifecycleApplicationService) ReplayRegisteredDeletions(ctx context.Cont
 	}
 	replayed := 0
 	for _, registration := range registrations {
-		steps, err := s.subjectRequests.ListSubjectExecutionSteps(ctx, workspaceID, registration.RequestID)
+		steps, err := s.subjectRequests.ListSubjectExecutionSteps(ctx, tenantID, registration.RequestID)
 		if err != nil {
 			return replayed, err
 		}
@@ -74,14 +74,14 @@ func (s *LifecycleApplicationService) ReplayRegisteredDeletions(ctx context.Cont
 			if _, exists := plans[owner]; exists {
 				continue
 			}
-			plan, err := planner.PrepareSubjectErasure(ctx, registration.RequestID, workspaceID, registration.ResolvedIdentity)
+			plan, err := planner.PrepareSubjectErasure(ctx, registration.RequestID, tenantID, registration.ResolvedIdentity)
 			if err != nil {
 				return replayed, err
 			}
 			if !json.Valid(plan) {
 				return replayed, lifecycleBadRequest(fmt.Errorf("invalid restore erasure plan"))
 			}
-			request := lifecyclemodel.SubjectRequest{WorkspaceID: workspaceID, RequestID: registration.RequestID}
+			request := lifecyclemodel.SubjectRequest{TenantID: tenantID, RequestID: registration.RequestID}
 			if err = s.saveSubjectExecutionStep(ctx, request, owner, "erase_plan", plan, time.Now().UTC()); err != nil {
 				return replayed, err
 			}
@@ -89,16 +89,16 @@ func (s *LifecycleApplicationService) ReplayRegisteredDeletions(ctx context.Cont
 		}
 		for _, handler := range s.subjectHandlers {
 			if planner, ok := handler.(lifecyclecontract.PreparedSubjectErasureHandler); ok {
-				_, err = planner.ErasePreparedSubject(ctx, registration.RequestID, workspaceID, registration.ResolvedIdentity, plans[strings.TrimSpace(handler.Owner(ctx))], nil)
+				_, err = planner.ErasePreparedSubject(ctx, registration.RequestID, tenantID, registration.ResolvedIdentity, plans[strings.TrimSpace(handler.Owner(ctx))], nil)
 			} else {
-				_, err = handler.EraseSubjectForRequest(ctx, registration.RequestID, workspaceID, registration.ResolvedIdentity, nil)
+				_, err = handler.EraseSubjectForRequest(ctx, registration.RequestID, tenantID, registration.ResolvedIdentity, nil)
 			}
 			if err != nil {
 				return replayed, err
 			}
 		}
 		if err = s.withinTransaction(ctx, func(txctx context.Context) error {
-			return s.audit(txctx, workspaceID, "lifecycle.deletion.replayed", principal.UserID, registration.RequestID, "", registration)
+			return s.audit(txctx, tenantID, "lifecycle.deletion.replayed", principal.UserID, registration.RequestID, "", registration)
 		}); err != nil {
 			return replayed, err
 		}
@@ -135,7 +135,7 @@ func (s *LifecycleApplicationService) CleanupExpiredSubjectArtifacts(ctx context
 		return deleted, err
 	}
 	for _, request := range expired {
-		if err := s.audit(ctx, request.WorkspaceID, "lifecycle.subject.export_expired", "lifecycle_cleanup", request.RequestID, "", map[string]any{"request_id": request.RequestID}); err != nil {
+		if err := s.audit(ctx, request.TenantID, "lifecycle.subject.export_expired", "lifecycle_cleanup", request.RequestID, "", map[string]any{"request_id": request.RequestID}); err != nil {
 			return deleted, err
 		}
 	}

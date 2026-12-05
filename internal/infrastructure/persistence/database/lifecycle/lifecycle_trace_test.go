@@ -24,7 +24,7 @@ func TestLifecycleCleanupTraceSurvivesWorkerBoundaryAndDetailIsRedacted(t *testi
 	recorder := lifecycleTraceRecorder(t)
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	job := lifecyclemodel.CleanupJob{
-		JobID: "cleanup_0123456789abcdef0123456789abcdef", WorkspaceID: "workspace-private", OperationID: "business-operation-private",
+		JobID: "cleanup_0123456789abcdef0123456789abcdef", TenantID: "tenant-private", OperationID: "business-operation-private",
 		PolicyKey: "policy-private", PolicyVersion: "version-7", Operation: "purge", Status: lifecyclemodel.CleanupStatusPending,
 		EstimatedRows: 42, EstimatedBytes: 8192, RequestedBy: "actor-private", OwnerOrgID: "org-private", Reason: "reason-private",
 		CreatedAt: now.Add(-time.Minute), UpdatedAt: now.Add(-time.Minute),
@@ -46,11 +46,11 @@ func TestLifecycleCleanupTraceSurvivesWorkerBoundaryAndDetailIsRedacted(t *testi
 	if !strings.Contains(traceContext, requestSpan.SpanContext().TraceID().String()) || strings.Contains(payload, "trace_context") || runnableAt != job.UpdatedAt.UnixMilli() {
 		t.Fatalf("trace context or queue due evidence is not durable: trace=%q runnable_at=%d payload=%s", traceContext, runnableAt, payload)
 	}
-	claimed, acquired, err := repository.ClaimCleanupJob(t.Context(), job.WorkspaceID, job.JobID, "worker-private", time.Minute, now)
+	claimed, acquired, err := repository.ClaimCleanupJob(t.Context(), job.TenantID, job.JobID, "worker-private", time.Minute, now)
 	if err != nil || !acquired {
 		t.Fatalf("claim=%+v acquired=%t err=%v", claimed, acquired, err)
 	}
-	work, err := repository.LifecycleCleanupTraceWork(t.Context(), job.WorkspaceID, job.JobID, claimed.FencingToken)
+	work, err := repository.LifecycleCleanupTraceWork(t.Context(), job.TenantID, job.JobID, claimed.FencingToken)
 	if err != nil || work.ExecutionID != job.JobID || work.Attempt != 1 || !work.DueAt.Equal(job.UpdatedAt) {
 		t.Fatalf("trace work=%+v err=%v", work, err)
 	}
@@ -78,7 +78,7 @@ func TestLifecycleCleanupTraceSurvivesWorkerBoundaryAndDetailIsRedacted(t *testi
 	if attributes["domainry.execution_id"] != job.JobID || attributes["domainry.content.reference"] != monitoringmodel.CleanupContentReference(job.JobID) || attributes["domainry.attempt"] != "1" || attributes["domainry.outcome"] != "succeeded" {
 		t.Fatalf("process attributes=%v", attributes)
 	}
-	for _, forbidden := range []string{job.WorkspaceID, job.PolicyKey, job.RequestedBy, job.OwnerOrgID, job.Reason, "worker-private", job.OperationID} {
+	for _, forbidden := range []string{job.TenantID, job.PolicyKey, job.RequestedBy, job.OwnerOrgID, job.Reason, "worker-private", job.OperationID} {
 		if strings.Contains(fmt.Sprint(attributes), forbidden) {
 			t.Fatalf("private value %q escaped into trace: %v", forbidden, attributes)
 		}
@@ -96,14 +96,14 @@ func TestLifecycleCleanupTraceSurvivesWorkerBoundaryAndDetailIsRedacted(t *testi
 		OwnerExecutionID: job.JobID, ContentReference: monitoringmodel.CleanupContentReference(job.JobID),
 		SpanKind: lifecycleTraceDetailSpanKind, OperationKey: monitoringmodel.LifecycleCleanupProcessOperation, Attempt: &attempt,
 	}
-	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: job.WorkspaceID, SubjectID: "operator", RequestID: "0123456789abcdef0123456789abcdef"}
+	principal := monitoringcontract.TraceDetailPrincipal{TenantID: job.TenantID, SubjectID: "operator", RequestID: "0123456789abcdef0123456789abcdef"}
 	detail, err := repository.LifecycleTraceDetail(t.Context(), requestSelector, principal)
 	if err != nil || detail.ValidateFor(requestSelector) != nil {
 		t.Fatalf("detail=%+v err=%v", detail, err)
 	}
 	sections, _ := json.Marshal(detail.Sections)
 	text := string(sections)
-	for _, forbidden := range []string{job.WorkspaceID, job.PolicyKey, job.RequestedBy, job.OwnerOrgID, job.Reason, job.OperationID, claimed.Checkpoint, claimed.LastError, "worker-private", traceContext} {
+	for _, forbidden := range []string{job.TenantID, job.PolicyKey, job.RequestedBy, job.OwnerOrgID, job.Reason, job.OperationID, claimed.Checkpoint, claimed.LastError, "worker-private", traceContext} {
 		if strings.Contains(text, forbidden) {
 			t.Fatalf("private value %q escaped into detail: %s", forbidden, text)
 		}
@@ -114,9 +114,9 @@ func TestLifecycleCleanupTraceSurvivesWorkerBoundaryAndDetailIsRedacted(t *testi
 		}
 	}
 	foreign := principal
-	foreign.WorkspaceID = "workspace-other"
+	foreign.TenantID = "tenant-other"
 	if _, err = repository.LifecycleTraceDetail(t.Context(), requestSelector, foreign); monitoringcontract.TraceDetailErrorCodeOf(err) != monitoringcontract.TraceDetailErrorNotFound {
-		t.Fatalf("cross-workspace detail err=%v", err)
+		t.Fatalf("cross-tenant detail err=%v", err)
 	}
 	requestSelector.ContentReference = monitoringmodel.CleanupContentReference("cleanup_ffffffffffffffffffffffffffffffff")
 	if _, err = repository.LifecycleTraceDetail(t.Context(), requestSelector, principal); monitoringcontract.TraceDetailErrorCodeOf(err) != monitoringcontract.TraceDetailErrorNotFound {

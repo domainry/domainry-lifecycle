@@ -23,7 +23,7 @@ type surfaceGovernanceStub struct {
 
 func (s *surfaceGovernanceStub) PublishPolicy(_ context.Context, policy lifecyclemodel.PolicyVersion, principal lifecycleaccess.Principal) (lifecyclemodel.PolicyVersion, error) {
 	s.policy, s.principal = policy, principal
-	policy.WorkspaceID, policy.PublishedBy, policy.Status = principal.WorkspaceID, principal.UserID, lifecyclemodel.PolicyStatusPublished
+	policy.TenantID, policy.PublishedBy, policy.Status = principal.TenantID, principal.UserID, lifecyclemodel.PolicyStatusPublished
 	return policy, nil
 }
 
@@ -74,9 +74,9 @@ func TestLifecycleSurfaceIgnoresServerOwnedPolicyFields(t *testing.T) {
 	}
 	request := httptest.NewRequest(http.MethodPost, "/lifecycle/policies", strings.NewReader(`{"policy":{"key":"records","version":"1","owner":"record"},"revision":2}`))
 	request = request.WithContext(identitysdk.WithRequestIdentity(request.Context(), identitysdk.RequestIdentity{Principal: identitysdk.Principal{
-		Known: true, WorkspaceID: "workspace-a", UserID: "operator-a",
+		Known: true, TenantID: "tenant-a", UserID: "operator-a",
 		AccessBundle: &identitysdk.AccessBundle{
-			Subject: identitysdk.Subject{WorkspaceID: "workspace-a", SubjectID: "operator-a"},
+			Subject: identitysdk.Subject{TenantID: "tenant-a", SubjectID: "operator-a"},
 			FunctionGrants: []identitysdk.FunctionGrant{
 				{Resource: identitysdk.ResourceType("lifecycle.policies"), Action: identitysdk.Action("publish"), Effect: identitysdk.EffectAllow},
 				{Resource: identitysdk.ResourceType("lifecycle.policies"), Action: identitysdk.Action("list"), Effect: identitysdk.EffectAllow},
@@ -92,14 +92,14 @@ func TestLifecycleSurfaceIgnoresServerOwnedPolicyFields(t *testing.T) {
 	if response.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 	}
-	if governance.policy.WorkspaceID != "" || governance.policy.Status != "" || !governance.policy.PublishedAt.IsZero() || governance.principal.WorkspaceID != "workspace-a" {
+	if governance.policy.TenantID != "" || governance.policy.Status != "" || !governance.policy.PublishedAt.IsZero() || governance.principal.TenantID != "tenant-a" {
 		t.Fatalf("policy=%#v principal=%#v", governance.policy, governance.principal)
 	}
 	if !governance.principal.HasPermission(lifecyclesdk.ActionLifecyclePoliciesPublish) || governance.principal.HasPermission(lifecyclesdk.ActionLifecyclePoliciesList) {
 		t.Fatalf("HTTP boundary did not narrow authority to the current Action: %#v", governance.principal.Permissions)
 	}
 	var result lifecyclemodel.PolicyVersion
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || result.WorkspaceID != "workspace-a" || result.PublishedBy != "operator-a" {
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || result.TenantID != "tenant-a" || result.PublishedBy != "operator-a" {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
 

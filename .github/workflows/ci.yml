@@ -47,8 +47,8 @@ jobs:
             domainry-identity-sdk/go.sum
             domainry-lifecycle-sdk/go.sum
 
-      - name: Assemble pinned split-repository workspace
-        working-directory: ${{ github.workspace }}
+      - name: Assemble pinned split-repository tenant
+        working-directory: ${{ github.tenant }}
         run: |
           go work init ./domainry-lifecycle ./domainry-foundation ./domainry-identity-sdk ./domainry-lifecycle-sdk
           echo "GOWORK=$GITHUB_WORKSPACE/go.work" >> "$GITHUB_ENV"

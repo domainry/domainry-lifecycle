@@ -3,7 +3,7 @@ package lifecycle
 import "testing"
 
 func TestSubjectExportBindingIDsFitSharedArtifactKey(t *testing.T) {
-	artifactID := subjectExportArtifactID("workspace-a", "request-a")
+	artifactID := subjectExportArtifactID("tenant-a", "request-a")
 	requestID := subjectExportBindingID(artifactID, "request")
 	subjectID := subjectExportBindingID(artifactID, "subject")
 	if len(artifactID) > 96 || len(requestID) > 96 || len(subjectID) > 96 {

@@ -13,14 +13,14 @@ import (
 
 func TestLifecycleArtifactCleanupDeletesOnlyExpiredUploadStaging(t *testing.T) {
 	root := t.TempDir()
-	workspace := filepath.Join(root, "workspace-0123456789abcdef")
-	if err := os.MkdirAll(workspace, 0o700); err != nil {
+	tenant := filepath.Join(root, "tenant-0123456789abcdef")
+	if err := os.MkdirAll(tenant, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 7, 19, 12, 0, 0, 0, time.UTC)
-	oldTemporary := filepath.Join(workspace, ".upload-old")
-	recentTemporary := filepath.Join(workspace, ".upload-recent")
-	finalFile := filepath.Join(workspace, "content-addressed.pdf")
+	oldTemporary := filepath.Join(tenant, ".upload-old")
+	recentTemporary := filepath.Join(tenant, ".upload-recent")
+	finalFile := filepath.Join(tenant, "content-addressed.pdf")
 	for _, path := range []string{oldTemporary, recentTemporary, finalFile} {
 		if err := os.WriteFile(path, []byte("artifact"), 0o600); err != nil {
 			t.Fatal(err)
@@ -50,20 +50,20 @@ func TestLifecycleArtifactCleanupDeletesOnlyExpiredUploadStaging(t *testing.T) {
 	}
 }
 
-func TestLifecycleSubjectFileExportAndDeleteAreWorkspaceScoped(t *testing.T) {
+func TestLifecycleSubjectFileExportAndDeleteAreTenantScoped(t *testing.T) {
 	root := t.TempDir()
-	workspaceID := "workspace-a"
-	digest := sha256.Sum256([]byte(workspaceID))
-	workspace := filepath.Join(root, "workspace-"+hex.EncodeToString(digest[:16]))
-	if err := os.MkdirAll(workspace, 0o700); err != nil {
+	tenantID := "tenant-a"
+	digest := sha256.Sum256([]byte(tenantID))
+	tenant := filepath.Join(root, "tenant-"+hex.EncodeToString(digest[:16]))
+	if err := os.MkdirAll(tenant, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(workspace, "evidence.txt")
+	path := filepath.Join(tenant, "evidence.txt")
 	if err := os.WriteFile(path, []byte("subject evidence"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	store := NewSubjectStore(root)
-	reference := lifecyclecontract.SubjectFileReference{WorkspaceID: workspaceID, ObjectKey: "profile", RecordID: "record-1", FieldKey: "attachment", Reference: "/uploads/evidence.txt"}
+	reference := lifecyclecontract.SubjectFileReference{TenantID: tenantID, ObjectKey: "profile", RecordID: "record-1", FieldKey: "attachment", Reference: "/uploads/evidence.txt"}
 	evidence, err := store.ExportSubjectFile(t.Context(), reference)
 	if err != nil || string(evidence.Content) != "subject evidence" || evidence.SHA256 == "" || evidence.Size != 16 {
 		t.Fatalf("evidence=%#v err=%v", evidence, err)
@@ -75,8 +75,8 @@ func TestLifecycleSubjectFileExportAndDeleteAreWorkspaceScoped(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("subject file remains: %v", err)
 	}
-	reference.WorkspaceID = "workspace-b"
+	reference.TenantID = "tenant-b"
 	if _, err := store.ExportSubjectFile(t.Context(), reference); err == nil {
-		t.Fatal("cross-workspace subject file read accepted")
+		t.Fatal("cross-tenant subject file read accepted")
 	}
 }

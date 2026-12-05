@@ -23,7 +23,7 @@ type cleanupSubmissionOwner struct {
 	release   <-chan struct{}
 }
 
-func (o *cleanupSubmissionOwner) Preview(ctx context.Context, workspace string, policy model.PolicyVersion, now time.Time) (contract.CleanupPreview, error) {
+func (o *cleanupSubmissionOwner) Preview(ctx context.Context, tenant string, policy model.PolicyVersion, now time.Time) (contract.CleanupPreview, error) {
 	if o.previewed != nil {
 		o.previewed <- struct{}{}
 		select {
@@ -32,7 +32,7 @@ func (o *cleanupSubmissionOwner) Preview(ctx context.Context, workspace string, 
 			return contract.CleanupPreview{}, ctx.Err()
 		}
 	}
-	return o.integrationOwner.Preview(ctx, workspace, policy, now)
+	return o.integrationOwner.Preview(ctx, tenant, policy, now)
 }
 
 func TestCleanupSubmissionReplaysOneDurableJob(t *testing.T) {
@@ -50,11 +50,11 @@ func TestCleanupSubmissionReplaysOneDurableJob(t *testing.T) {
 	if err := binding.BindOwners(ctx, lifecyclesdk.OwnerExtensions{Executors: []contract.OwnerLifecycleExecutor{owner}, SubjectResolver: owner, SubjectHandlers: []contract.SubjectExecutionHandler{owner}, Artifacts: artifacts}); err != nil {
 		t.Fatal(err)
 	}
-	const workspace = "workspace-a"
-	principal := access.Principal{Known: true, WorkspaceID: workspace, UserID: "operator-a", Permissions: map[string]struct{}{lifecyclesdk.ActionLifecycleCleanupJobsCreate: {}}}
+	const tenant = "tenant-a"
+	principal := access.Principal{Known: true, TenantID: tenant, UserID: "operator-a", Permissions: map[string]struct{}{lifecyclesdk.ActionLifecycleCleanupJobsCreate: {}}}
 	scope := access.NewSystemScope(access.SystemScopeGlobal, "cleanup submission test")
 	system := access.NewSystemPrincipal("fixture", scope)
-	if err := binding.System().InstallDefaultPolicies(ctx, workspace, system, time.Now().UTC()); err != nil {
+	if err := binding.System().InstallDefaultPolicies(ctx, tenant, system, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	handler := binding.(modulehttp.Provider).HTTPAdapters()[0].Handler()
@@ -108,13 +108,13 @@ func TestCleanupSubmissionReplaysOneDurableJob(t *testing.T) {
 	if isolated := decode(submit(key, body, other)); isolated.JobID == first.JobID || isolated.RequestedBy != other.UserID {
 		t.Fatalf("requester scope not isolated: %#v", isolated)
 	}
-	otherWorkspace := principal
-	otherWorkspace.WorkspaceID = "workspace-b"
-	if err := binding.System().InstallDefaultPolicies(ctx, otherWorkspace.WorkspaceID, system, time.Now().UTC()); err != nil {
+	otherTenant := principal
+	otherTenant.TenantID = "tenant-b"
+	if err := binding.System().InstallDefaultPolicies(ctx, otherTenant.TenantID, system, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	if isolated := decode(submit(key, body, otherWorkspace)); isolated.JobID == first.JobID || isolated.WorkspaceID != otherWorkspace.WorkspaceID {
-		t.Fatalf("workspace scope not isolated: %#v", isolated)
+	if isolated := decode(submit(key, body, otherTenant)); isolated.JobID == first.JobID || isolated.TenantID != otherTenant.TenantID {
+		t.Fatalf("tenant scope not isolated: %#v", isolated)
 	}
 
 	// Every concurrent submitter passes the initial lookup before any can
