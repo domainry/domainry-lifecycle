@@ -3,14 +3,15 @@ module github.com/domainry/domainry-lifecycle
 go 1.26.0
 
 require (
-	github.com/domainry/domainry-audit-sdk v0.1.25
-	github.com/domainry/domainry-foundation v0.2.39
-	github.com/domainry/domainry-identity-sdk v0.1.50
-	github.com/domainry/domainry-lifecycle-sdk v0.1.35
-	github.com/domainry/domainry-metadata-sdk v0.1.22
-	github.com/domainry/domainry-monitoring-sdk v0.2.9
-	github.com/domainry/domainry-orm v0.1.36
+	github.com/domainry/domainry-audit-sdk v0.1.26
+	github.com/domainry/domainry-foundation v0.2.41
+	github.com/domainry/domainry-identity-sdk v0.1.59
+	github.com/domainry/domainry-lifecycle-sdk v0.1.37
+	github.com/domainry/domainry-metadata-sdk v0.1.23
+	github.com/domainry/domainry-monitoring-sdk v0.2.11
+	github.com/domainry/domainry-orm v0.1.39
 	go.opentelemetry.io/otel v1.45.0
+	go.opentelemetry.io/otel/sdk v1.45.0
 	go.opentelemetry.io/otel/trace v1.45.0
 	modernc.org/sqlite v1.57.0
 )
@@ -30,7 +31,6 @@ require (
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.45.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.45.0 // indirect
 	go.opentelemetry.io/otel/metric v1.45.0 // indirect
-	go.opentelemetry.io/otel/sdk v1.45.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.27.1 // indirect
